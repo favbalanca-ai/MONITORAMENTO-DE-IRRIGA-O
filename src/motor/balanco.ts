@@ -48,11 +48,36 @@ export interface Projecao {
   emDias: number | null;
   /** Déficit esperado quando a volta terminar, se ligar agora (mm). */
   deficitFimVoltaMm?: number;
-  /** Déficit esperado dia a dia, sem contar chuva. */
-  dias: { data: DataISO; deficit: number; et0: number; kc: number }[];
+  /** Déficit esperado dia a dia, sem contar chuva (`deficit`) e contando a chuva prevista que "conta" (`deficitComChuva`). */
+  dias: DiaProjetado[];
   /** Quantos dias do horizonte a previsão cobriu. */
   horizonte: number;
+  /** Primeiro dia que pede irrigação contando a chuva prevista (e assumindo que a irrigação de hoje, se pedida, foi feita). */
+  proximaComChuva: DataISO | null;
+  emDiasComChuva: number | null;
 }
+
+export interface DiaProjetado {
+  data: DataISO;
+  /** Déficit sem chuva (mm). */
+  deficit: number;
+  et0: number;
+  kc: number;
+  /** Chuva prevista no dia (mm) e a chance (%). */
+  chuvaMm: number;
+  probPct: number | null;
+  /** Chuva que entrou na conta: só quando a chance é ≥ `PROB_CHUVA_CONTA` e o volume passa da chuva mínima. */
+  chuvaConta: number;
+  /** Déficit contando a chuva que conta e as irrigações que a própria projeção pede (mm). */
+  deficitComChuva: number;
+  /** O que o dia pede: "irrigar" (déficit passou da lâmina mínima), "chuva" (a chuva segurou) ou "ok". */
+  acao: "ok" | "irrigar" | "chuva";
+  /** Lâmina a repor no dia "irrigar" (mm). */
+  irrigarMm: number | null;
+}
+
+/** Chance mínima para a chuva prevista entrar na projeção "com chuva" (%). */
+export const PROB_CHUVA_CONTA = 50;
 
 export interface EntradaBalanco {
   pivo: Pivo;
@@ -195,7 +220,7 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
 
   const ultima = linhas[linhas.length - 1];
   if (ultima && previsao.length) {
-    ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo! } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta) : undefined);
+    ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo! } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta) : undefined, chuvaMinimaMm);
   }
   return linhas;
 }
@@ -205,16 +230,23 @@ function recomendarSeHouver(pivo: Pivo, deficit: number, ponta: Ponta): Recomend
 }
 
 /**
- * Projeta o déficit dia a dia com a ET₀ prevista (Open-Meteo), SEM contar chuva (chuva prevista vira
- * aviso, não desconto). Diz quando o déficit passa da lâmina mínima e quanto estará ao fim da volta.
+ * Projeta o déficit dia a dia com a ET₀ prevista (Open-Meteo), em duas contas:
+ *  - "sem chuva" (`deficit`): a chuva prevista vira aviso, não desconto; é a conta da decisão oficial.
+ *  - "com chuva" (`deficitComChuva`): desconta a chuva prevista quando a chance é ≥ 50% e o volume passa da
+ *    chuva mínima, assume que a irrigação de hoje (se pedida) foi feita e que cada dia "irrigar" repõe o déficit.
+ *    É a faixa de 5 dias do app: diz quando vai precisar e se a chuva segura.
+ * Diz quando o déficit passa da lâmina mínima e quanto estará ao fim da volta.
  */
-export function projetar(pivo: Pivo, hoje: LinhaBalanco, previsao: DiaPrevisao[], grausDia: { acumulado: number; ciclo: number } | null, rec?: Recomendacao): Projecao {
+export function projetar(pivo: Pivo, hoje: LinhaBalanco, previsao: DiaPrevisao[], grausDia: { acumulado: number; ciclo: number } | null, rec?: Recomendacao, chuvaMinimaMm = CHUVA_MINIMA_EFETIVA_MM): Projecao {
   const { cultura } = pivo;
   const prox = previsao.filter((p) => p.data > hoje.data && p.et0Mm !== null && p.et0Mm !== undefined).slice(0, 7);
+  const r1 = (x: number) => Math.round(x * 10) / 10;
   let deficit = hoje.deficit;
+  let comChuva = hoje.decisao === "IRRIGAR" ? 0 : hoje.deficit;
   let gd = grausDia ? grausDia.acumulado : 0;
   const dias: Projecao["dias"] = [];
   let proxima: DataISO | null = hoje.decisao === "IRRIGAR" ? hoje.data : null;
+  let proximaCC: DataISO | null = null;
   for (const p of prox) {
     const d = das(p.data, pivo.plantio);
     let fracao: number | undefined;
@@ -226,11 +258,22 @@ export function projetar(pivo: Pivo, hoje: LinhaBalanco, previsao: DiaPrevisao[]
     const { kc } = kcDoDia(cultura, d, pivo.plantioDiretoPalhada, fracao);
     const et0 = p.et0Mm as number;
     deficit = Math.max(0, deficit + et0 * kc);
-    dias.push({ data: p.data, deficit: Math.round(deficit * 10) / 10, et0, kc });
     if (proxima === null && deficit >= pivo.laminaMinimaMm) proxima = p.data;
+    const chuvaMm = p.chuvaMm ?? 0;
+    const conta = (p.probPct === null || p.probPct >= PROB_CHUVA_CONTA) ? chuvaEfetiva(chuvaMm, chuvaMinimaMm) : 0;
+    comChuva = Math.max(0, comChuva + et0 * kc - conta);
+    let acao: DiaProjetado["acao"] = conta > 0 ? "chuva" : "ok";
+    let irrigarMm: number | null = null;
+    if (comChuva >= pivo.laminaMinimaMm) {
+      acao = "irrigar";
+      irrigarMm = r1(comChuva);
+      if (proximaCC === null) proximaCC = p.data;
+      comChuva = 0;
+    }
+    dias.push({ data: p.data, deficit: r1(deficit), et0, kc, chuvaMm: r1(chuvaMm), probPct: p.probPct ?? null, chuvaConta: r1(conta), deficitComChuva: r1(acao === "irrigar" ? irrigarMm! : comChuva), acao, irrigarMm });
   }
   const emDias = proxima === null ? null : das(proxima, hoje.data);
   const primeiro = dias[0];
-  const deficitFimVoltaMm = rec && primeiro ? Math.round((hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24) * 10) / 10 : undefined;
-  return { proximaIrrigacao: proxima, emDias, deficitFimVoltaMm, dias, horizonte: dias.length };
+  const deficitFimVoltaMm = rec && primeiro ? r1(hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24) : undefined;
+  return { proximaIrrigacao: proxima, emDias, deficitFimVoltaMm, dias, horizonte: dias.length, proximaComChuva: proximaCC, emDiasComChuva: proximaCC === null ? null : das(proximaCC, hoje.data) };
 }

@@ -46,7 +46,7 @@ Tudo roda no Google, sem servidor nem PC ligado: a planilha guarda os dados e o 
      estação (canal 1-8)** liga um sensor WH51 ao pivô: aparece no cartão (só informativo, não entra no balanço).
    - O **relatório das 18h** vai por e-mail em texto (cabe no WhatsApp) e em HTML (cores do semáforo, tabelinha por
      pivô): resumo do dia (pivôs em cada estado, água em m³, energia e custo), clima da janela, previsão, e por pivô
-     déficit × AFD × lâmina mínima, ajuste do pivô, hora de ligar, próxima irrigação, última irrigação/medição,
+     déficit × AFD × lâmina mínima, ajuste do pivô, hora de ligar, próxima irrigação (sem chuva e, quando a chuva prevista com chance ≥ 50 % muda o dia, "com a chuva de dd/mm, aguenta até dd/mm"), última irrigação/medição,
      o déficit dos últimos 7 dias e, por pivô ou talhão, o ciclo da cultura (graus-dia acumulados e % do ciclo,
      fotoperíodo e horas de sol, chuva e ET₀ do ciclo, dias quentes/frios). Com mais de uma fazenda, sai um
      relatório por fazenda para os e-mails dela. O mesmo relatório vai em **PDF** anexo ao e-mail e fica em `RELATORIOS/AAAA-MM-DD.pdf`

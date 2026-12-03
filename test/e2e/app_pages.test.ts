@@ -131,6 +131,10 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   const fechado = await page.locator(".card.pivo").first().innerText();
   assert.match(fechado, /Percentímetro \d+% · volta/);
   assert.doesNotMatch(fechado, /PERCENTÍMETRO\s+\d+%/);
+  // no cabeçalho: ciclo (dia/total), água no solo em % com a faixa, e a faixa de 5 dias (hoje 💧 + 4 dias projetados)
+  assert.match(fechado, /Ciclo\s+75\/120 · faltam 45 d/);
+  assert.match(fechado, /\d+%\s+(déficit|irrigar|adequado|saturado)\s+Déficit 2\d,\d mm · AFD/);
+  assert.equal(await page.locator(".card.pivo").first().locator(".faixa-dias").count(), 0, "sem previsão ainda, sem faixa de dias");
   await abrirCards(page);
   const card = await page.locator(".card.pivo").first().innerText();
   assert.match(card, /Pivô 2/);
@@ -620,6 +624,10 @@ test("previsão na tela Hoje e semáforo no cartão do pivô", async () => {
   amb.post({ s, __lancamento: { id: "E2e1", tipo: "irrigacao", pivo: "Pivô 2", data: "2026-02-08", mm: "27" } });
   await page.getByRole("button", { name: /Recalcular/ }).click();
   await page.getByText(/Próxima irrigação prevista \d\d\/\d\d \(em \d+ d, sem chuva\)/).waitFor();
+  // sem irrigar hoje: a faixa começa em ✓ e a chuva de 09/02 (12,4 mm, chance alta) aparece como 🌧 e entra na frase
+  assert.match(await page.locator(".card.pivo").first().locator(".faixa-dias .dia.hoje").innerText(), /dom 8\s+✓\s+\d+ mm/i);   // o dia vem em maiúsculas pelo CSS
+  assert.match(await page.locator(".card.pivo").first().locator(".faixa-dias .dia.chuva").first().innerText(), /seg 9\s+🌧 12\s+\d+%/i);
+  assert.match(await page.locator(".card.pivo").first().locator(".faixa-frase").innerText(), /chuva de seg/);
   await abrirCards(page);
   await page.getByText(/Próxima irrigação prevista: \d\d\/\d\d \(em \d+ dias?, sem chuva\)/).waitFor();
   await page.getByText("Detalhes").first().click();

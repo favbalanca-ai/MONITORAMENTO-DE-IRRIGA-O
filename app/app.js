@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-35';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-36';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -675,6 +675,65 @@ function blocoCiclo(c, compacto) {
       (c.diasFrios ? '<span class="chip"><b>' + c.diasFrios + '</b> dia' + (c.diasFrios === 1 ? '' : 's') + ' abaixo de 10 °C</span>' : '') +
       (c.diasComClima < c.dias ? '<span class="chip">clima de <b>' + c.diasComClima + '</b> dos ' + c.dias + ' dias</span>' : '') + '</div>');
 }
+/** Linha do ciclo no cartão: dia do ciclo sobre o total, com barrinha. */
+function linhaCiclo(p) {
+  if (p.das == null || !(p.fimCicloDas > 0)) return '';
+  const frac = Math.max(0, Math.min(1, p.das / p.fimCicloDas));
+  const faltam = p.fimCicloDas - p.das;
+  return '<div class="ciclo-linha"><span>Ciclo</span><div class="ciclo-tr"><i style="width:' + (frac * 100).toFixed(1) + '%"></i></div><span class="num"><b>' + esc(p.das) + '</b>/' + esc(p.fimCicloDas) + (faltam >= 0 ? ' · faltam ' + faltam + ' d' : ' · encerrado') + '</span></div>';
+}
+/**
+ * Água no solo em % da CAD, com as quatro faixas (déficit · irrigar · adequado · saturado) e a seta onde o pivô está.
+ * Vermelho até a AFD (estresse), amarelo da AFD até a lâmina mínima (pede irrigação), verde adequado, azul quase cheio.
+ */
+function barraAgua(p) {
+  const cad = p.cad > 0 ? p.cad : 0;
+  if (!cad) return '<div class="bar-rotulos"><span>Déficit <b>' + br(p.deficit, 1) + ' mm</b></span><span>AFD ' + br(p.afd, 1) + ' mm</span></div>';
+  const cl = (x) => Math.max(0, Math.min(100, x));
+  const pct = cl(((cad - p.deficit) / cad) * 100);
+  const limAfd = cl(((cad - p.afd) / cad) * 100);
+  const limMin = p.laminaMinimaMm != null ? cl(((cad - p.laminaMinimaMm) / cad) * 100) : limAfd;
+  const a = limAfd, b = Math.max(limAfd, limMin), c = 96;
+  const zona = p.decisao === 'IRRIGAR' ? (p.deficit >= p.afd ? 'deficit' : 'irrigar') : pct >= c ? 'saturado' : p.deficit >= p.afd ? 'deficit' : 'adequado';
+  const nome = { deficit: 'déficit', irrigar: 'irrigar', adequado: 'adequado', saturado: 'saturado' }[zona];
+  return '<div class="agua" title="Água disponível no solo: ' + br(pct, 0) + '% da CAD de ' + br(cad, 1) + ' mm">' +
+    '<div class="agua-trilho" style="background:linear-gradient(90deg,var(--red) 0 ' + a.toFixed(1) + '%,var(--amber) ' + a.toFixed(1) + '% ' + b.toFixed(1) + '%,var(--green) ' + b.toFixed(1) + '% ' + c + '%,var(--blue) ' + c + '% 100%)">' +
+    '<i class="agua-seta" style="left:' + pct.toFixed(1) + '%"></i></div>' +
+    '<div class="agua-rotulo"><span><b>' + br(pct, 0) + '%</b> <em class="zona zona-' + zona + '">' + nome + '</em></span><span class="muted">Déficit <b>' + br(p.deficit, 1) + ' mm</b> · AFD ' + br(p.afd, 1) + (p.laminaMinimaMm != null ? ' · mín. ' + br(p.laminaMinimaMm, 0) : '') + ' mm</span></div></div>';
+}
+/** Faixa de 5 dias do pivô: hoje + 4 dias da projeção "com chuva" (✓ aguenta · 💧 irrigar · 🌧 chuva que segura). */
+function faixaDias(p) {
+  const pj = p.projecao;
+  if (!pj || !pj.dias || !pj.dias.length) return '';
+  const hojeIso = DADOS && DADOS.resumo ? DADOS.resumo.dia : '';
+  const rot = (iso) => '<small>' + esc(diaSemana(iso)) + ' ' + esc(String(Number(iso.slice(8, 10)))) + '</small>';
+  const tiles = [];
+  if (p.decisao === 'IRRIGAR') tiles.push('<div class="dia irriga hoje" title="Hoje: irrigar">' + rot(hojeIso) + '<b>💧 ' + br(p.rec ? p.rec.laminaBrutaMm : p.deficit, 0) + '</b><em>' + (p.rec ? br(p.rec.percentimetroPct, 0) + '% · ' + horas(p.rec.tempoVoltaH) : 'irrigar') + '</em></div>');
+  else if (p.decisao === 'SEM DADOS') tiles.push('<div class="dia sem hoje" title="Hoje: sem dados">' + rot(hojeIso) + '<b>?</b><em>sem dados</em></div>');
+  else tiles.push('<div class="dia ok hoje" title="Hoje: não irriga">' + rot(hojeIso) + '<b>✓</b><em>' + br(p.deficit, 0) + ' mm</em></div>');
+  pj.dias.slice(0, 4).forEach((d) => {
+    const tt = esc(dataBr(d.data)) + ': déficit ' + br(d.deficitComChuva, 1) + ' mm' + (d.chuvaMm ? ' · chuva prevista ' + br(d.chuvaMm, 1) + ' mm' + (d.probPct != null ? ' (' + br(d.probPct, 0) + '%)' : '') + (d.chuvaConta ? '' : ', não conta') : '');
+    if (d.acao === 'irrigar') tiles.push('<div class="dia irriga" title="' + tt + '">' + rot(d.data) + '<b>💧 ' + br(d.irrigarMm, 0) + '</b><em>irrigar</em></div>');
+    else if (d.acao === 'chuva') tiles.push('<div class="dia chuva" title="' + tt + '">' + rot(d.data) + '<b>🌧 ' + br(d.chuvaMm, 0) + '</b><em>' + (d.probPct != null ? br(d.probPct, 0) + '%' : 'chuva') + '</em></div>');
+    else tiles.push('<div class="dia ok" title="' + tt + '">' + rot(d.data) + '<b>✓</b><em>' + br(d.deficitComChuva, 0) + ' mm' + (d.chuvaMm >= 1 ? ' 🌧' : '') + '</em></div>');
+  });
+  return '<div class="faixa-dias">' + tiles.join('') + '</div>' + fraseFaixa(p);
+}
+/** Frase embaixo da faixa: quando vai precisar, com e sem a chuva prevista. */
+function fraseFaixa(p) {
+  const pj = p.projecao;
+  const dia = (iso) => '<b>' + esc(diaSemana(iso)) + ' ' + esc(dataBr(iso).slice(0, 5)) + '</b>';
+  const chuva = pj.dias.find((d) => d.chuvaConta > 0);
+  const sem = pj.proximaIrrigacao && pj.proximaIrrigacao !== (DADOS && DADOS.resumo ? DADOS.resumo.dia : '') ? pj.proximaIrrigacao : null;
+  const com = pj.proximaComChuva;
+  let t;
+  if (p.decisao === 'IRRIGAR') t = com ? 'Irrigando hoje, a próxima fica pra ' + dia(com) + (chuva ? ' (já contando a chuva de ' + esc(diaSemana(chuva.data)) + ')' : '') + '.' : 'Irrigando hoje, não precisa de novo nos próximos ' + pj.horizonte + ' dias' + (chuva ? ', contando a chuva de ' + esc(diaSemana(chuva.data)) : '') + '.';
+  else if (!chuva) t = sem ? 'Próxima irrigação ' + dia(sem) + ', sem chuva pelo caminho.' : 'Sem irrigação nos próximos ' + pj.horizonte + ' dias.';
+  else if (com === sem) t = sem ? 'A chuva de ' + esc(diaSemana(chuva.data)) + ' não muda nada: irriga ' + dia(sem) + '.' : 'Sem irrigação nos próximos ' + pj.horizonte + ' dias, com ou sem a chuva de ' + esc(diaSemana(chuva.data)) + '.';
+  else if (com) t = 'Com a chuva de ' + esc(diaSemana(chuva.data)) + ', aguenta até ' + dia(com) + '.' + (sem ? ' Sem ela, irriga ' + dia(sem) + '.' : '');
+  else t = 'Com a chuva de ' + esc(diaSemana(chuva.data)) + ', não irriga nos próximos ' + pj.horizonte + ' dias.' + (sem ? ' Sem ela, irriga ' + dia(sem) + '.' : '');
+  return '<p class="faixa-frase">' + t + '</p>';
+}
 function cardPivo(p) {
   if (!p.decisao) {
     const talhao = p.semBalanco || /^t/i.test(String(p.tipo || ''));
@@ -685,8 +744,6 @@ function cardPivo(p) {
     return cardRecolhivel(talhao ? 'sem-ciclo' : 'sem-sem', 'area:' + p.nome, cabT, corpoT);
   }
   const st = semaforo(p);
-  const pct = p.afd > 0 ? Math.min(100, (p.deficit / p.afd) * 100) : 0;
-  const marca = p.afd > 0 && p.laminaMinimaMm != null ? Math.min(100, (p.laminaMinimaMm / p.afd) * 100) : null;
   const fim = p.fimCicloDas != null && p.das > p.fimCicloDas;
   const pj = p.projecao;
   let principal = '';
@@ -712,8 +769,7 @@ function cardPivo(p) {
   const cab = '<div class="row"><div><h2>' + esc(p.nome) + '</h2><div class="tags"><span class="tag">' + esc(p.cultura) + '</span><span class="tag">' + esc(p.estadio) + '</span><span class="tag">' + esc(p.das) + ' DAS' +
     (p.emergenciaDias ? ' · ' + esc(p.dae) + ' DAE' : '') + '</span>' + (fim ? '<span class="tag tag-erro">ciclo encerrado</span>' : '') + (p.fonte ? '<span class="tag">' + ico('agua') + ' ' + esc(p.fonte) + '</span>' : '') + '</div></div>' +
     '<span class="badge ' + classeDec(p.decisao) + '">' + SEM_ICONE[st] + ' ' + esc(p.decisao) + '</span></div>' +
-    '<div class="bar" title="Déficit em relação à AFD"><span style="width:' + pct.toFixed(1) + '%"></span>' + (marca != null ? '<i style="left:' + marca.toFixed(1) + '%"></i>' : '') + '</div>' +
-    '<div class="bar-rotulos"><span>Déficit <b>' + br(p.deficit, 1) + ' mm</b></span>' + (marca != null && marca > 22 && marca < 78 ? '<span class="marca" style="left:' + marca.toFixed(1) + '%">lâmina mín. ' + br(p.laminaMinimaMm, 0) + '</span>' : '') + '<span>AFD ' + br(p.afd, 1) + ' mm</span></div>' +
+    linhaCiclo(p) + barraAgua(p) + faixaDias(p) +
     '<p class="linha-resumo">' + linha + (p.avisoChuva ? ' · ' + ico('chuva') + ' chuva prevista' : '') + (naFrente.length ? ' · ' + ico('alerta') + ' ' + naFrente.length + ' alerta' + (naFrente.length > 1 ? 's' : '') : '') + '</p>';
   const corpo = principal + avisos +
     '<details class="det"><summary>Detalhes</summary>' +

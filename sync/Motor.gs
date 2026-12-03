@@ -641,6 +641,8 @@ var Motor = (function () {
   const RAD_SUSPEITA_MJ = 1;
   /** Sem medição de umidade há mais que isso, o balanço começa a derivar. */
   const DIAS_MEDICAO_VELHA = 15;
+  /** Chance mínima para a chuva prevista entrar na projeção "com chuva" (%). */
+  const PROB_CHUVA_CONTA = 50;
   /** Chuva efetiva: abaixo do mínimo não molha o solo. */
   function chuvaEfetiva(chuvaMm, minimoMm) {
       return chuvaMm < minimoMm ? 0 : chuvaMm;
@@ -763,7 +765,7 @@ var Motor = (function () {
       }
       const ultima = linhas[linhas.length - 1];
       if (ultima && previsao.length) {
-          ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta) : undefined);
+          ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta) : undefined, chuvaMinimaMm);
       }
       return linhas;
   }
@@ -771,16 +773,23 @@ var Motor = (function () {
       return pivo.equipamento ? recomendar(pivo.equipamento, deficit, ponta) : undefined;
   }
   /**
-   * Projeta o déficit dia a dia com a ET₀ prevista (Open-Meteo), SEM contar chuva (chuva prevista vira
-   * aviso, não desconto). Diz quando o déficit passa da lâmina mínima e quanto estará ao fim da volta.
+   * Projeta o déficit dia a dia com a ET₀ prevista (Open-Meteo), em duas contas:
+   *  - "sem chuva" (`deficit`): a chuva prevista vira aviso, não desconto; é a conta da decisão oficial.
+   *  - "com chuva" (`deficitComChuva`): desconta a chuva prevista quando a chance é ≥ 50% e o volume passa da
+   *    chuva mínima, assume que a irrigação de hoje (se pedida) foi feita e que cada dia "irrigar" repõe o déficit.
+   *    É a faixa de 5 dias do app: diz quando vai precisar e se a chuva segura.
+   * Diz quando o déficit passa da lâmina mínima e quanto estará ao fim da volta.
    */
-  function projetar(pivo, hoje, previsao, grausDia, rec) {
+  function projetar(pivo, hoje, previsao, grausDia, rec, chuvaMinimaMm = CHUVA_MINIMA_EFETIVA_MM) {
       const { cultura } = pivo;
       const prox = previsao.filter((p) => p.data > hoje.data && p.et0Mm !== null && p.et0Mm !== undefined).slice(0, 7);
+      const r1 = (x) => Math.round(x * 10) / 10;
       let deficit = hoje.deficit;
+      let comChuva = hoje.decisao === "IRRIGAR" ? 0 : hoje.deficit;
       let gd = grausDia ? grausDia.acumulado : 0;
       const dias = [];
       let proxima = hoje.decisao === "IRRIGAR" ? hoje.data : null;
+      let proximaCC = null;
       for (const p of prox) {
           const d = das(p.data, pivo.plantio);
           let fracao;
@@ -792,14 +801,26 @@ var Motor = (function () {
           const { kc } = kcDoDia(cultura, d, pivo.plantioDiretoPalhada, fracao);
           const et0 = p.et0Mm;
           deficit = Math.max(0, deficit + et0 * kc);
-          dias.push({ data: p.data, deficit: Math.round(deficit * 10) / 10, et0, kc });
           if (proxima === null && deficit >= pivo.laminaMinimaMm)
               proxima = p.data;
+          const chuvaMm = p.chuvaMm ?? 0;
+          const conta = (p.probPct === null || p.probPct >= PROB_CHUVA_CONTA) ? chuvaEfetiva(chuvaMm, chuvaMinimaMm) : 0;
+          comChuva = Math.max(0, comChuva + et0 * kc - conta);
+          let acao = conta > 0 ? "chuva" : "ok";
+          let irrigarMm = null;
+          if (comChuva >= pivo.laminaMinimaMm) {
+              acao = "irrigar";
+              irrigarMm = r1(comChuva);
+              if (proximaCC === null)
+                  proximaCC = p.data;
+              comChuva = 0;
+          }
+          dias.push({ data: p.data, deficit: r1(deficit), et0, kc, chuvaMm: r1(chuvaMm), probPct: p.probPct ?? null, chuvaConta: r1(conta), deficitComChuva: r1(acao === "irrigar" ? irrigarMm : comChuva), acao, irrigarMm });
       }
       const emDias = proxima === null ? null : das(proxima, hoje.data);
       const primeiro = dias[0];
-      const deficitFimVoltaMm = rec && primeiro ? Math.round((hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24) * 10) / 10 : undefined;
-      return { proximaIrrigacao: proxima, emDias, deficitFimVoltaMm, dias, horizonte: dias.length };
+      const deficitFimVoltaMm = rec && primeiro ? r1(hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24) : undefined;
+      return { proximaIrrigacao: proxima, emDias, deficitFimVoltaMm, dias, horizonte: dias.length, proximaComChuva: proximaCC, emDiasComChuva: proximaCC === null ? null : das(proximaCC, hoje.data) };
   }
   // ---- src/motor/cadastro.ts ----
   /** Cadastro da fazenda (estação e pivôs) e sua validação — usado pelo banco e pela planilha. */
@@ -2631,6 +2652,15 @@ var Motor = (function () {
           l.push(`   ⚠️ ${a}`);
       return l;
   }
+  /** Frase da conta "com chuva" da projeção, só quando a chuva prevista que conta muda o dia da próxima irrigação. */
+  function textoComChuva(pj) {
+      const chuva = pj.dias.find((d) => d.chuvaConta > 0);
+      if (!chuva || pj.proximaComChuva === pj.proximaIrrigacao)
+          return null;
+      return pj.proximaComChuva
+          ? `Com a chuva prevista pra ${br(chuva.data)}, aguenta até ${br(pj.proximaComChuva)} (em ${pj.emDiasComChuva} dia${pj.emDiasComChuva === 1 ? "" : "s"})`
+          : `Com a chuva prevista pra ${br(chuva.data)}, não precisa irrigar nos próximos ${pj.horizonte} dias`;
+  }
   function montarMensagem(data, clima, itens, previsao = [], nomeFazenda = "", reservatorios = []) {
       const irrigar = itens.filter((i) => i.linha?.decisao === "IRRIGAR").length;
       const assunto = `Manejo ${br(data)}${nomeFazenda ? ` · ${nomeFazenda}` : ""}: ${irrigar ? `irrigar ${irrigar} pivô(s)` : "nenhum pivô para irrigar"}`;
@@ -2715,6 +2745,9 @@ var Motor = (function () {
                   l.push(pj.proximaIrrigacao
                       ? `   Próxima irrigação prevista: ${br(pj.proximaIrrigacao)} (em ${pj.emDias} dia${pj.emDias === 1 ? "" : "s"}, sem chuva)`
                       : `   Sem irrigação prevista nos próximos ${pj.horizonte} dias (sem chuva)`);
+                  const cc = textoComChuva(pj);
+                  if (cc)
+                      l.push(`   ${cc}`);
               }
           }
           l.push(`   ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado hoje ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${it.pivo.fonte}` : ""}`);
@@ -2808,6 +2841,8 @@ var Motor = (function () {
               html += linha("Ajuste", "cadastre o equipamento para ter percentímetro, tempo e custo");
           else if (x.projecao && x.projecao.horizonte > 0)
               html += linha("Próxima", x.projecao.proximaIrrigacao ? `${h(br(x.projecao.proximaIrrigacao))} (em ${x.projecao.emDias} dia${x.projecao.emDias === 1 ? "" : "s"}, sem chuva)` : `sem irrigação prevista em ${x.projecao.horizonte} dias (sem chuva)`);
+          if (x.decisao !== "IRRIGAR" && x.projecao && textoComChuva(x.projecao))
+              html += linha("Com a chuva", h(textoComChuva(x.projecao)));
           html += linha("Hoje", `ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${h(it.pivo.fonte)}` : ""}`);
           if (it.ultimaIrrigacao || it.ultimaMedicao)
               html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)` : ""}`);
@@ -2866,5 +2901,5 @@ var Motor = (function () {
     };
   }
 
-  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, montarMensagem, montarMensagemHtml, montarAlerta };
+  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, montarMensagem, montarMensagemHtml, montarAlerta };
 })();

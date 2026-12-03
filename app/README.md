@@ -7,7 +7,14 @@ feitos sem internet.
 ## Telas
 
 - **Hoje** — os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, barra e uma linha-resumo; o
-  toque abre o resto e o app lembra quais ficaram abertos. A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
+  toque abre o resto e o app lembra quais ficaram abertos. No cabeçalho de cada pivô: a linha do **ciclo** (dia do
+  ciclo / total, quantos faltam), a **água no solo em %** da CAD com quatro faixas (vermelho = déficit passou da AFD,
+  amarelo = pede irrigação, verde = adequado, azul = quase cheio) e a seta onde o pivô está, e a **faixa de 5 dias**
+  (hoje + 4 dias): ✓ aguenta (déficit em mm), 💧 irrigar (lâmina) ou 🌧 chuva prevista que segura (mm e chance).
+  A faixa usa a conta "com chuva" da projeção: desconta a chuva prevista quando a chance é ≥ 50 % e o volume passa
+  da chuva mínima, assume que a irrigação pedida hoje foi feita e que cada dia 💧 repõe o déficit. A frase embaixo
+  resume ("Com a chuva de seg, aguenta até qua 11/02. Sem ela, irriga seg 09/02."); a decisão oficial continua
+  sem contar chuva. A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
   tempo da volta, lâmina bruta, custo de energia e alertas. Botão **Recalcular**. Cartão **Próximos dias**
   (na tela Clima) com 7 dias em destaque — tempo (ícone), chuva, chance, temperatura e **quantos modelos
   veem chuva** com a faixa só desses modelos — "7 de 8 veem chuva (2–10 mm)", 0 mm não é chuva — (Open-Meteo: melhor

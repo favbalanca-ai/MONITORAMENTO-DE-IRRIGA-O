@@ -134,6 +134,33 @@ h1,h2,h3{letter-spacing:-.01em}
 .bar{position:relative;height:10px;background:#eef2f4;border-radius:6px;margin:12px 0 4px;overflow:hidden}
 .bar>span{position:absolute;left:0;top:0;bottom:0;background:var(--deficit);border-radius:6px}
 .bar>i{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.45}
+/* cartão do pivô: ciclo, água no solo em % e faixa de 5 dias */
+.ciclo-linha{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11.5px;color:var(--muted)}
+.ciclo-linha .ciclo-tr{flex:1;height:5px;border-radius:3px;background:#e4eaec;overflow:hidden}
+.ciclo-linha .ciclo-tr i{display:block;height:100%;background:var(--green)}
+.ciclo-linha b{color:var(--ink)}
+.agua{margin-top:10px}
+.agua-trilho{position:relative;height:10px;border-radius:5px}
+.agua-seta{position:absolute;top:11px;width:0;height:0;border:6px solid transparent;border-bottom:8px solid var(--ink);transform:translateX(-50%)}
+.agua-rotulo{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.agua-rotulo>span:first-child b{font-size:20px;color:var(--ink)}
+.agua-rotulo .zona{font-style:normal;font-weight:600;font-size:11.5px;border-radius:999px;padding:2px 8px;margin-left:2px}
+.zona-deficit{background:var(--red-soft);color:var(--red)}.zona-irrigar{background:var(--amber-soft);color:#7a5200}.zona-adequado{background:var(--green-soft);color:var(--green)}.zona-saturado{background:var(--blue-soft);color:var(--blue)}
+.agua-rotulo .muted b{color:var(--ink)}
+.faixa-dias{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.faixa-dias .dia{border-radius:9px;padding:5px 3px;text-align:center;background:#f3f6f4;border:1px solid #e1e8e4;min-width:0}
+.faixa-dias .dia small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.faixa-dias .dia b{display:block;font-size:13.5px;margin-top:2px;line-height:1.2;white-space:nowrap}
+.faixa-dias .dia em{display:block;font-style:normal;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faixa-dias .dia.ok{background:var(--green-soft);border-color:transparent}.faixa-dias .dia.ok b{color:var(--green)}
+.faixa-dias .dia.irriga{background:var(--blue-soft);border-color:transparent}.faixa-dias .dia.irriga b{color:var(--blue)}
+.faixa-dias .dia.chuva{background:var(--card,#fff);border-color:var(--blue)}.faixa-dias .dia.chuva b{color:var(--blue)}
+.faixa-dias .dia.sem{background:#ececec}
+.faixa-dias .dia.hoje{outline:2px solid var(--ink);outline-offset:-2px}
+.faixa-frase{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.faixa-frase b{color:var(--ink)}
+:root[data-tema="escuro"] .ciclo-linha .ciclo-tr,:root[data-tema="escuro"] .faixa-dias .dia{background:#10202a;border-color:#24383f}
+@media (prefers-color-scheme: dark){:root[data-tema="auto"] .ciclo-linha .ciclo-tr,:root[data-tema="auto"] .faixa-dias .dia{background:#10202a;border-color:#24383f}}
 /* Estação agora */
 .estacao{background:linear-gradient(135deg,#2e7d8c 0%,#4fb0c0 100%);color:#fff;border:0}
 .estacao .est-stat{background:rgba(255,255,255,.2)}

@@ -1183,7 +1183,11 @@ function salvarResumo_(dia, fazendas, previsoes) {
       if (l.projecao) p.projecao = {
         proximaIrrigacao: l.projecao.proximaIrrigacao, emDias: l.projecao.emDias,
         deficitFimVoltaMm: l.projecao.deficitFimVoltaMm === undefined ? null : r2(l.projecao.deficitFimVoltaMm),
-        dias: l.projecao.dias.map(function (x) { return { data: x.data, deficit: r2(x.deficit) }; }),
+        proximaComChuva: l.projecao.proximaComChuva, emDiasComChuva: l.projecao.emDiasComChuva,
+        dias: l.projecao.dias.map(function (x) {
+          return { data: x.data, deficit: r2(x.deficit), chuvaMm: x.chuvaMm, probPct: x.probPct, chuvaConta: x.chuvaConta,
+            deficitComChuva: x.deficitComChuva, acao: x.acao, irrigarMm: x.irrigarMm };
+        }),
       };
       pivos.push(p);
     });
@@ -2181,7 +2185,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-23";
+var VERSAO_SERVIDOR = "2026.10.16-24";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;

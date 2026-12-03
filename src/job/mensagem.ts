@@ -112,6 +112,15 @@ export function linhasReservatorio(b: BalancoReservatorio): string[] {
   return l;
 }
 
+/** Frase da conta "com chuva" da projeção, só quando a chuva prevista que conta muda o dia da próxima irrigação. */
+function textoComChuva(pj: { dias: { acao: string; data: string; chuvaConta: number }[]; proximaIrrigacao: string | null; proximaComChuva: string | null; emDiasComChuva: number | null; horizonte: number }): string | null {
+  const chuva = pj.dias.find((d) => d.chuvaConta > 0);
+  if (!chuva || pj.proximaComChuva === pj.proximaIrrigacao) return null;
+  return pj.proximaComChuva
+    ? `Com a chuva prevista pra ${br(chuva.data)}, aguenta até ${br(pj.proximaComChuva)} (em ${pj.emDiasComChuva} dia${pj.emDiasComChuva === 1 ? "" : "s"})`
+    : `Com a chuva prevista pra ${br(chuva.data)}, não precisa irrigar nos próximos ${pj.horizonte} dias`;
+}
+
 export function montarMensagem(
   data: DataISO,
   clima: DiaClima & { et0: number },
@@ -187,6 +196,8 @@ export function montarMensagem(
         l.push(pj.proximaIrrigacao
           ? `   Próxima irrigação prevista: ${br(pj.proximaIrrigacao)} (em ${pj.emDias} dia${pj.emDias === 1 ? "" : "s"}, sem chuva)`
           : `   Sem irrigação prevista nos próximos ${pj.horizonte} dias (sem chuva)`);
+        const cc = textoComChuva(pj);
+        if (cc) l.push(`   ${cc}`);
       }
     }
     l.push(`   ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado hoje ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${it.pivo.fonte}` : ""}`);
@@ -270,6 +281,7 @@ export function montarMensagemHtml(
       if (chuva) html += linha("Chuva", `🌧 ${h(chuva)}`);
     } else if (x.decisao === "IRRIGAR") html += linha("Ajuste", "cadastre o equipamento para ter percentímetro, tempo e custo");
     else if (x.projecao && x.projecao.horizonte > 0) html += linha("Próxima", x.projecao.proximaIrrigacao ? `${h(br(x.projecao.proximaIrrigacao))} (em ${x.projecao.emDias} dia${x.projecao.emDias === 1 ? "" : "s"}, sem chuva)` : `sem irrigação prevista em ${x.projecao.horizonte} dias (sem chuva)`);
+    if (x.decisao !== "IRRIGAR" && x.projecao && textoComChuva(x.projecao)) html += linha("Com a chuva", h(textoComChuva(x.projecao)!));
     html += linha("Hoje", `ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${h(it.pivo.fonte)}` : ""}`);
     if (it.ultimaIrrigacao || it.ultimaMedicao) html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)` : ""}`);
     if (it.historico && it.historico.length > 1) html += linha("Déficit (mm)", it.historico.map((d) => `${h(br(d.data))} <b>${n0(d.deficit)}</b>`).join(" · "));

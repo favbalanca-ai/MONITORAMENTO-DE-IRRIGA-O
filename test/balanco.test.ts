@@ -105,6 +105,31 @@ test("projeção: com a ET₀ prevista diz quando o déficit passa da lâmina m�
   assert.ok(hoje.projecao!.deficitFimVoltaMm! > hoje.deficit);
 });
 
+test("projeção com chuva: desconta a chuva prevista com chance ≥ 50%, assume a irrigação pedida e aponta o próximo dia", () => {
+  const prev = (data: string, chuva: number, prob: number) => ({ data, chuvaMm: chuva, probPct: prob, tmin: 18, tmax: 30, et0Mm: 5 });
+  // 10/02 chove 15 mm com 80% (conta); 11/02 chove 1 mm com 90% (abaixo da chuva mínima: não conta); 12/02 20 mm com 30% (chance baixa: não conta)
+  const previsao = [prev("2026-02-09", 0, 0), prev("2026-02-10", 15, 80), prev("2026-02-11", 1, 90), prev("2026-02-12", 20, 30), prev("2026-02-13", 0, 0)];
+  const pivo = { ...PIVO2_EXEMPLO, laminaMinimaMm: 60 };
+  const p = simularBalanco({ ...base, pivo, previsao }).at(-1)!.projecao!;
+  assert.deepEqual(p.dias.map((d) => d.chuvaConta), [0, 15, 0, 0, 0]);
+  assert.deepEqual(p.dias.map((d) => d.acao), ["ok", "chuva", "ok", "ok", "ok"]);
+  // sem chuva o déficit só sobe; com a chuva de 10/02 ele cai 15 mm naquele dia
+  assert.ok(p.dias[1]!.deficitComChuva < p.dias[1]!.deficit - 14.9);
+  assert.equal(p.proximaComChuva, null);
+  // hoje IRRIGAR: a conta "com chuva" parte do zero (a irrigação de hoje foi feita) e o dia "irrigar" repõe tudo
+  const seco = previsao.map((d) => ({ ...d, chuvaMm: 0, probPct: 0, et0Mm: 8 }));
+  const q = simularBalanco({ ...base, pivo: { ...PIVO2_EXEMPLO, laminaMinimaMm: 20 }, previsao: seco }).at(-1)!;
+  assert.equal(q.decisao, "IRRIGAR");
+  const pj = q.projecao!;
+  assert.ok(pj.dias[0]!.deficitComChuva < 10, "parte do zero depois de irrigar hoje");
+  const i = pj.dias.findIndex((d) => d.acao === "irrigar");
+  assert.ok(i >= 1, JSON.stringify(pj.dias));
+  assert.equal(pj.proximaComChuva, pj.dias[i]!.data);
+  assert.equal(pj.emDiasComChuva, i + 1);
+  assert.ok(pj.dias[i]!.irrigarMm! >= 20 && pj.dias[i]!.deficitComChuva === pj.dias[i]!.irrigarMm);
+  if (pj.dias[i + 1]) assert.ok(pj.dias[i + 1]!.deficitComChuva < pj.dias[i]!.deficitComChuva, "depois de irrigar, o déficit recomeça");
+});
+
 test("graus-dia: com GD do ciclo no pivô, o estádio anda pela soma térmica", () => {
   // tmed ≈ 22 °C, base 10 → ~12 GD/dia; ciclo de 1200 GD anda ~1%/dia, como o ciclo de 120 dias (parecido)
   const rapido = simularBalanco({ ...base, pivo: { ...PIVO2_EXEMPLO, grausDiaCiclo: 1000 } });
