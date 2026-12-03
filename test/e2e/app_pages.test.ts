@@ -353,6 +353,21 @@ test("histórico desenha gráfico e tabela", async () => {
   assert.match(resumo, /ÁGUA NO SOLO AGORA\s+4\d\s+de 70 mm \(CAD\)/i);
   assert.match(resumo, /Pediu irrigação em \d+ dias?/);
   assert.match(resumo, /Cobertura: chuva \+ irrigação = \d+% do consumo/);
+  // barras Recomendado × Irrigado × Chuva (recomendado = ETc − chuva útil) e o calendário do mês do último dia
+  assert.equal(await page.locator(".barras3 .barra").count(), 3);
+  assert.match(resumo, /RECOMENDADO[\s\S]*IRRIGADO[\s\S]*CHUVA ÚTIL/i);
+  assert.match(resumo, /Sem consumo descoberto no período: a chuva cobriu tudo\./);   // 144 mm de chuva útil contra 80 mm de ETc
+  assert.match(resumo, /Fevereiro 2026/);
+  assert.equal(await page.locator(".cal .cel:not(.vazio)").count(), 28);
+  assert.equal(await page.locator(".cal .cel.hoje").count(), 1, "08/02 marcado");
+  assert.ok((await page.locator(".cal .cel.fut").count()) >= 20, "dias sem dados apagados");
+  assert.ok((await page.locator(".cal .cel.buraco").count()) >= 1, "dia em que pediu irrigação sem lançamento");
+  await page.getByRole("button", { name: "Mês anterior" }).click();
+  await page.getByText("Janeiro 2026").waitFor();
+  assert.equal(await page.locator(".cal .cel:not(.vazio)").count(), 31);
+  assert.ok(await page.getByRole("button", { name: "Mês anterior" }).isDisabled(), "antes de 20/01 não tem dados");
+  await page.getByRole("button", { name: "Mês seguinte" }).click();
+  await page.getByText("Fevereiro 2026").waitFor();
   assert.equal(await page.locator("#tab-hist thead th").count(), 8);
   await page.getByRole("button", { name: "Mais colunas" }).click();
   assert.equal(await page.locator("#tab-hist thead th").count(), 14);

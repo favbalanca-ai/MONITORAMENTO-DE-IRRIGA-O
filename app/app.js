@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-36';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-37';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -1277,7 +1277,7 @@ V.historico = function () {
   return '<div class="card"><div class="grid2"><div><label for="h-pivo">Pivô</label><select id="h-pivo" data-act="hist">' + ps.map((n) => '<option' + (n === piv ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
     '<div><label for="h-dias">Período</label><select id="h-dias" data-act="hist">' + [15, 30, 60, 120].map((d) => '<option value="' + d + '"' + (d === dias ? ' selected' : '') + '>' + d + ' dias</option>').join('') + '</select></div></div></div>' +
     cardCicloHist(piv) +
-    '<div id="resumo-hist">' + (HIST && HIST.pivo === piv ? resumoHist(HIST) : '') + '</div>' +
+    '<div id="resumo-hist">' + (HIST && HIST.pivo === piv ? resumoHist(HIST) + barrasHist(HIST) + calendarioHist(HIST) : '') + '</div>' +
     '<div class="card"><div id="grafico">' + (HIST && HIST.pivo === piv ? grafico(HIST) : '<div class="esqueleto"><div class="sk sk-t"></div><div class="sk"></div><div class="sk sk-c"></div></div>') + '</div>' +
     '</div>' +
     '<div class="card" id="tab-hist">' + (HIST && HIST.pivo === piv ? tabelaHist(HIST) : '') + '</div>';
@@ -1308,6 +1308,69 @@ function resumoHist(h) {
     '<span class="chip">Cobertura: chuva + irrigação = <b>' + br(etc > 0 ? ((chuva + irrig) / etc) * 100 : 0, 0) + '%</b> do consumo</span></div>' +
     '<div class="toolbar" style="margin:10px 0 0"><button type="button" class="btn btn-outline btn-sm" data-act="hist-csv">⬇ Baixar CSV</button><button type="button" class="btn btn-outline btn-sm" data-act="hist-cols">' + (colsHist ? 'Menos colunas' : 'Mais colunas') + '</button></div></div>';
 }
+/** Custo de energia por mm líquido irrigado neste pivô (R$/mm), pelo equipamento cadastrado; null sem equipamento. */
+function custoPorMm(nome) {
+  const p = pivosCadastro().find((x) => x.nome === nome); if (!p) return null;
+  const c = capacidadeDe(p); if (!c) return null;
+  const ef = numBR(p.eficienciaPct) || 85, pot = numBR(p.potenciaKw), tar = numBR(p.tarifaRsKwh);
+  if (!(pot > 0) || !(tar > 0)) return null;
+  return (c.t100 / (c.l100 * (ef / 100))) * pot * tar;   // horas por mm líquido × kW × R$/kWh
+}
+/** Recomendado × Irrigado × Chuva útil no período: recomendado = consumo (ETc) − chuva útil, o que o cálculo pediu de irrigação. */
+function barrasHist(h) {
+  const ls = h.linhas; if (!ls || !ls.length) return '';
+  const soma = (k) => ls.reduce((t, l) => t + (l[k] || 0), 0);
+  const etc = soma('etc'), chuva = soma('chuva'), irrig = soma('irrigacao');
+  const rec = Math.max(0, etc - chuva);
+  const saldo = irrig - rec, pct = rec > 0 ? (irrig / rec) * 100 : null;
+  const semLanc = ls.filter((l) => l.decisao === 'IRRIGAR' && !(l.irrigacao > 0)).length;
+  const cmm = custoPorMm(h.pivo);
+  const max = Math.max(rec, irrig, chuva, 1);
+  const barra = (v, cls, rot) => '<div class="barra"><b class="num">' + br(v, 0) + '</b><i class="' + cls + '" style="height:' + Math.max(2, (v / max) * 100).toFixed(0) + '%"></i><small>' + rot + '</small></div>';
+  const frase = pct == null ? 'Sem consumo descoberto no período: a chuva cobriu tudo.'
+    : Math.abs(saldo) < 1 ? 'Irrigou na medida do que o cálculo pediu.'
+    : 'Irrigou <b>' + br(Math.abs(saldo), 0) + ' mm</b> a ' + (saldo > 0 ? 'mais' : 'menos') + ' do que o cálculo pediu' + (saldo > 0 && cmm ? ' · ≈ <b>R$ ' + br(saldo * cmm, 0) + '</b> de energia' : '') + '.';
+  const selo = pct == null ? '' : '<span class="semaforo-hist ' + (pct < 80 || pct > 120 ? 'aten' : 'ok') + '">' + (pct < 80 || pct > 120 ? '⚠ ' : '✓ ') + br(pct, 0) + '%</span>';
+  return '<div class="card"><div class="row"><h2>Recomendado × Irrigado × Chuva</h2>' + selo + '</div>' +
+    '<div class="barras3">' + barra(rec, 'b-rec', 'Recomendado') + barra(irrig, 'b-irr', 'Irrigado') + barra(chuva, 'b-chu', 'Chuva útil') + '</div>' +
+    '<p class="barras-saldo">' + frase + '</p>' +
+    '<p class="muted" style="margin-top:6px">Recomendado = consumo (ETc ' + br(etc, 0) + ' mm) − chuva útil, em mm líquidos.' + (semLanc ? ' Em <b>' + semLanc + '</b> dia' + (semLanc === 1 ? '' : 's') + ' o cálculo pediu e não houve lançamento.' : '') + '</p></div>';
+}
+/* ---- calendário do pivô: irrigações, chuva e dias em que o cálculo pediu sem lançamento ---- */
+let CAL_MES = '';   // "AAAA-MM" em exibição
+const MESES_NOME = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+function calendarioHist(h) {
+  const ls = h.linhas; if (!ls || !ls.length) return '';
+  const de = ls[0].data.slice(0, 7), ate = ls[ls.length - 1].data.slice(0, 7);
+  if (!CAL_MES || CAL_MES < de || CAL_MES > ate) CAL_MES = ate;
+  const [ano, mes] = CAL_MES.split('-').map(Number);
+  const porDia = new Map(ls.map((l) => [l.data, l]));
+  const nDias = new Date(ano, mes, 0).getDate(), ini = new Date(ano, mes - 1, 1).getDay();
+  const hoje = DADOS && DADOS.resumo ? DADOS.resumo.dia : hojeIso();
+  let cels = '';
+  for (let i = 0; i < ini; i++) cels += '<div class="cel vazio"></div>';
+  let nIrr = 0, mmIrr = 0, mmChu = 0, nBur = 0;
+  for (let d = 1; d <= nDias; d++) {
+    const iso = CAL_MES + '-' + String(d).padStart(2, '0');
+    const l = porDia.get(iso);
+    if (!l) { cels += '<div class="cel fut' + (iso === hoje ? ' hoje' : '') + '"><span class="n">' + d + '</span></div>'; continue; }
+    const irr = l.irrigacao > 0, chu = l.chuva > 0, bur = l.decisao === 'IRRIGAR' && !irr;
+    if (irr) { nIrr++; mmIrr += l.irrigacao; }
+    if (chu) mmChu += l.chuva;
+    if (bur) nBur++;
+    const cls = irr && chu ? 'amb' : irr ? 'irr' : chu ? 'chu' : bur ? 'buraco' : '';
+    const tt = esc(dataBr(iso)) + ': ' + (l.decisao || '') + ' · déficit ' + br(l.deficit, 1) + ' mm' + (irr ? ' · irrigou ' + br(l.irrigacao, 1) + ' mm' : '') + (chu ? ' · chuva ' + br(l.chuva, 1) + ' mm' : '') + (bur ? ' · pediu e não houve lançamento' : '');
+    const v = irr && chu ? '💧' + br(l.irrigacao, 0) + ' 🌧' + br(l.chuva, 0) : irr ? '💧' + br(l.irrigacao, 0) : chu ? '🌧' + br(l.chuva, 0) : bur ? '?' : '';
+    cels += '<div class="cel ' + cls + (iso === hoje ? ' hoje' : '') + '" title="' + tt + '"><span class="n">' + d + '</span>' + (v ? '<span class="v">' + v + '</span>' : '') + '</div>';
+  }
+  const prox = (k) => { const m = new Date(ano, mes - 1 + k, 1); return m.getFullYear() + '-' + String(m.getMonth() + 1).padStart(2, '0'); };
+  const nav = (k) => '<button type="button" class="btn btn-outline btn-sm" data-act="cal-mes" data-mes="' + prox(k) + '"' + ((k < 0 ? prox(k) < de : prox(k) > ate) ? ' disabled' : '') + ' aria-label="' + (k < 0 ? 'Mês anterior' : 'Mês seguinte') + '">' + (k < 0 ? '‹' : '›') + '</button>';
+  return '<div class="card cal-card"><div class="row"><h2>' + ico('calendario') + ' ' + esc(MESES_NOME[mes - 1]) + ' ' + ano + '</h2><div class="cal-nav">' + nav(-1) + nav(1) + '</div></div>' +
+    '<div class="cal"><div class="d7">D</div><div class="d7">S</div><div class="d7">T</div><div class="d7">Q</div><div class="d7">Q</div><div class="d7">S</div><div class="d7">S</div>' + cels + '</div>' +
+    '<div class="cal-leg"><span><i class="irr"></i>irrigou (mm)</span><span><i class="chu"></i>chuva útil (mm)</span><span><i class="buraco"></i>cálculo pediu, sem lançamento</span></div>' +
+    '<p class="cal-tot">' + esc(MESES_NOME[mes - 1]) + ': <b>' + nIrr + ' irrigaç' + (nIrr === 1 ? 'ão' : 'ões') + ' · ' + br(mmIrr, 0) + ' mm</b> · chuva útil <b>' + br(mmChu, 0) + ' mm</b>' + (nBur ? ' · <b class="cal-bur">' + nBur + ' dia' + (nBur === 1 ? '' : 's') + ' sem lançamento</b>' : '') + '</p>' +
+    '<p class="muted">Só os dias do período escolhido acima têm dados; os outros ficam apagados.</p></div>';
+}
 let colsHist = false;
 function csvHist(h) {
   const cab = ['Data', 'DAS', 'Estádio', 'Kc', 'ET0 (mm)', 'ETc (mm)', 'Chuva (mm)', 'Irrigação (mm)', 'Raiz (cm)', 'CAD (mm)', 'f', 'AFD (mm)', 'Déficit (mm)', 'Medição', 'Decisão', 'Alertas'];
@@ -1333,7 +1396,7 @@ async function carregarHist() {
     const r = await chamar('GET', { acao: 'historico', pivo: pref.pivo, dias: pref.dias, fazenda: chaveAtual() });
     if (!r || !r.ok) throw new Error((r && r.erro) || 'sem resposta');
     HIST = r.historico;
-    if ($('#grafico')) { $('#grafico').innerHTML = grafico(HIST); ligarHoverGrafico(); $('#tab-hist').innerHTML = tabelaHist(HIST); $('#resumo-hist').innerHTML = resumoHist(HIST); }
+    if ($('#grafico')) { $('#grafico').innerHTML = grafico(HIST); ligarHoverGrafico(); $('#tab-hist').innerHTML = tabelaHist(HIST); $('#resumo-hist').innerHTML = resumoHist(HIST) + barrasHist(HIST) + calendarioHist(HIST); }
   } catch (e) { if ($('#grafico')) $('#grafico').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; }
 }
 /* ---- gráfico do histórico: dois painéis com o mesmo eixo de datas ---- */
@@ -2319,6 +2382,7 @@ document.addEventListener('click', async (ev) => {
   else if (act === 'rosa-periodo') rosaPeriodo($('#r-de').value, $('#r-ate').value, $('#r-hde').value, $('#r-hate').value);
   else if (act === 'rosa-24h') { ROSA = null; route({ manterRolagem: true }); }
   else if (act === 'hist-csv') { if (HIST) csvHist(HIST); }
+  else if (act === 'cal-mes') { CAL_MES = a.dataset.mes; const c = $('.cal-card'); if (c && HIST) c.outerHTML = calendarioHist(HIST); }
   else if (act === 'pdf') {
     a.disabled = true; const antes = a.innerHTML; a.textContent = 'Gerando…';
     try {
@@ -2331,7 +2395,7 @@ document.addEventListener('click', async (ev) => {
     } catch (e) { toast(e.message, true); }
     a.disabled = false; a.innerHTML = antes;
   }
-  else if (act === 'hist-cols') { colsHist = !colsHist; if (HIST) { $('#tab-hist').innerHTML = tabelaHist(HIST); $('#resumo-hist').innerHTML = resumoHist(HIST); } }
+  else if (act === 'hist-cols') { colsHist = !colsHist; if (HIST) { $('#tab-hist').innerHTML = tabelaHist(HIST); $('#resumo-hist').innerHTML = resumoHist(HIST) + barrasHist(HIST) + calendarioHist(HIST); } }
   else if (act === 'recalcular') {
     a.disabled = true; a.textContent = 'Recalculando…';
     try { const r = await chamar('POST', null, { __recalcular: {} }); if (!r || !r.ok) throw new Error((r && r.erro) || 'erro'); if (r.aviso) toast(r.aviso, true); else toast('Recalculado.'); await puxar(true); }

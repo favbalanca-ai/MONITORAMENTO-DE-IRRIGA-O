@@ -70,6 +70,12 @@ feitos sem internet.
   (estresse), dias em estresse e medições marcados e o valor de hoje com o déficit; embaixo chuva e irrigação em colunas e o consumo
   (ETc) em linha. Tocar ou passar o dedo mostra todos os números daquele dia (crosshair + balão), tabela com % da AFD e "Mais colunas" (DAS, estádio, Kc,
   ET₀, raiz, CAD) e **Baixar CSV**.
+  Cartão **Recomendado × Irrigado × Chuva**: três barras do período — recomendado (consumo ETc − chuva útil, o que o
+  cálculo pediu de irrigação em mm líquidos), irrigado e chuva útil — com o saldo ("irrigou X mm a mais/a menos do
+  que o cálculo pediu", custo de energia do excesso pelo equipamento) e quantos dias pediram irrigação sem lançamento.
+  Cartão **calendário do mês**: cada dia pintado — azul irrigou (mm), verde chuva útil (mm), metade a metade com os
+  dois, tracejado laranja quando o cálculo pediu e ninguém lançou; ‹ › trocam o mês dentro do período escolhido;
+  totais do mês embaixo.
 - **Clima** — cartão **Estação agora**: última leitura com sensação, orvalho, vento e rajada (bússola), UV, radiação,
   chuva de hoje e taxa, pressão com tendência de 3 h, raios e sensores de solo (o que a estação mandar). Avisos
   pra quem vai ligar o pivô: chovendo agora, vento forte (≥ 4 m/s, deriva), raios, estação sem leitura nova.

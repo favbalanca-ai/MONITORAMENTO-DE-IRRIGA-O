@@ -161,6 +161,35 @@ h1,h2,h3{letter-spacing:-.01em}
 .faixa-frase b{color:var(--ink)}
 :root[data-tema="escuro"] .ciclo-linha .ciclo-tr,:root[data-tema="escuro"] .faixa-dias .dia{background:#10202a;border-color:#24383f}
 @media (prefers-color-scheme: dark){:root[data-tema="auto"] .ciclo-linha .ciclo-tr,:root[data-tema="auto"] .faixa-dias .dia{background:#10202a;border-color:#24383f}}
+/* Histórico: barras Recomendado × Irrigado × Chuva e calendário do pivô */
+.semaforo-hist{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.semaforo-hist.ok{background:var(--green-soft);color:var(--green)}.semaforo-hist.aten{background:var(--amber-soft);color:#7a5200}
+.barras3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-items:end;height:130px;margin-top:12px;padding:0 4px}
+.barras3 .barra{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;min-width:0}
+.barras3 .barra i{display:block;width:100%;max-width:60px;border-radius:6px 6px 2px 2px}
+.barras3 .b-rec{background:var(--muted)}.barras3 .b-irr{background:var(--blue)}.barras3 .b-chu{background:var(--green)}
+.barras3 .barra b{font-size:15px}
+.barras3 .barra small{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;text-align:center}
+.barras-saldo{margin:12px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px}
+.cal-nav{display:flex;gap:6px}
+.cal-nav .btn{padding:4px 10px;font-size:15px;line-height:1}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}
+.cal .d7{font-size:10px;color:var(--muted);text-align:center;text-transform:uppercase}
+.cal .cel{aspect-ratio:1;border-radius:8px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;color:var(--muted);gap:1px;min-width:0;overflow:hidden}
+.cal .cel.vazio{visibility:hidden}
+.cal .cel .n{font-size:10px}
+.cal .cel .v{font-weight:700;font-size:10.5px;line-height:1;white-space:nowrap}
+.cal .cel.irr{background:var(--blue-soft);border-color:transparent}.cal .cel.irr .v{color:var(--blue)}
+.cal .cel.chu{background:var(--green-soft);border-color:transparent}.cal .cel.chu .v{color:var(--green)}
+.cal .cel.amb{background:linear-gradient(135deg,var(--blue-soft) 50%,var(--green-soft) 50%);border-color:transparent}.cal .cel.amb .v{color:var(--ink);font-size:9.5px}
+.cal .cel.buraco{border:1.5px dashed var(--amber);color:var(--amber)}.cal .cel.buraco .v{color:var(--amber)}
+.cal .cel.hoje{outline:2px solid var(--ink);outline-offset:-2px}
+.cal .cel.fut{opacity:.35}
+.cal-leg{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.cal-leg i{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.cal-leg i.irr{background:var(--blue-soft)}.cal-leg i.chu{background:var(--green-soft)}.cal-leg i.buraco{border:1.5px dashed var(--amber)}
+.cal-tot{margin:8px 0 2px;font-size:12.5px}
+.cal-bur{color:var(--amber)}
 /* Estação agora */
 .estacao{background:linear-gradient(135deg,#2e7d8c 0%,#4fb0c0 100%);color:#fff;border:0}
 .estacao .est-stat{background:rgba(255,255,255,.2)}
