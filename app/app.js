@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-40';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-41';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -584,14 +584,49 @@ V.hoje = function () {
     '<div class="chips"><span class="chip">ET₀ <b>' + br(c.et0, 1) + '</b> mm</span><span class="chip">Chuva <b>' + br(c.chuva, 1) + '</b> mm</span>' +
     (prox2.length ? '<a class="chip" href="#/clima">' + ico('chuva') + ' prev. 2 dias <b>' + br(chuva2, 1) + '</b> mm</a>' : '') +
     (c.n < 144 ? '<span class="chip">Leituras <b>' + esc(c.n) + '</b>/144</span>' : '') + '</div>' +
+    totaisHoje(pivos) +
     '<p class="muted" style="margin-top:8px">Calculado ' + esc(dataBr(r.calculadoEm)) + ' ' + esc((r.calculadoEm || '').slice(11, 16)) +
     (ult ? ' · estação ' + esc(ult.quando.slice(11, 16)) + (ult.tempC != null ? ' ' + br(ult.tempC, 0) + '°' : '') : '') + ' · <a href="#/clima">ver o clima</a></p>' +
     (c.estimados && c.estimados.length ? '<ul class="alertas"><li>Estação sem dado de ' + esc(c.estimados.join(', ')) + ' — usado o dia vizinho.</li></ul>' : '') + '</div>';
   const res = reservatoriosResumo();
   if (res.length) h += '<div class="cards">' + res.map(cardReservatorio).join('') + '</div>';
-  h += '<div class="cards">' + pivos.map(cardPivo).join('') + '</div>';
+  const ordem = ordenarPivos(pivos);
+  h += '<div class="cards">' + ordem.map((p, i) => cardPivo(p, cont.ruim > 1 && semaforo(p) === 'ruim' ? i + 1 : 0)).join('') + '</div>';
   return h || '<div class="card vazio">Nenhum pivô ativo.</div>';
 };
+/** Pivôs em ordem de urgência: quem precisa irrigar primeiro (déficit maior em relação à AFD), depois atenção, bom, sem dados; talhões por último. */
+function ordenarPivos(pivos) {
+  const peso = { ruim: 0, atencao: 1, bom: 2, sem: 3 };
+  const urg = (p) => (p.afd > 0 ? p.deficit / p.afd : 0);
+  return pivos.slice().sort((a, b) => {
+    const ta = !a.decisao ? 1 : 0, tb = !b.decisao ? 1 : 0;
+    if (ta !== tb) return ta - tb;
+    const sa = peso[semaforo(a)], sb = peso[semaforo(b)];
+    if (sa !== sb) return sa - sb;
+    return urg(b) - urg(a) || String(a.nome).localeCompare(String(b.nome));
+  });
+}
+/** Totais do dia pra quem está em IRRIGAR: lâmina, m³, energia e custo da volta de hoje de cada pivô. */
+function totaisHoje(pivos) {
+  const irr = pivos.filter((p) => p.decisao === 'IRRIGAR');
+  if (!irr.length) return '';
+  let mm = 0, m3 = 0, kwh = 0, rs = 0, semEq = 0, temM3 = false;
+  irr.forEach((p) => {
+    if (!p.rec) { semEq++; return; }
+    mm += p.rec.laminaBrutaMm; kwh += p.rec.energiaKwh; rs += p.rec.custoRs;
+    const area = p.raioM > 0 ? (Math.PI * p.raioM * p.raioM * ((p.anguloGraus || 360) / 360)) / 10000 : null;
+    if (area) { m3 += p.rec.laminaBrutaMm * area * 10; temM3 = true; }
+  });
+  const ordem = ordenarPivos(irr);
+  return '<div class="totais-hoje"><span class="tot-rot">Pra hoje</span>' +
+    '<span class="chip">' + irr.length + ' pivô' + (irr.length > 1 ? 's' : '') + '</span>' +
+    (mm ? '<span class="chip"><b>' + br(mm, 0) + '</b> mm brutos</span>' : '') +
+    (temM3 ? '<span class="chip"><b>' + br(m3, 0) + '</b> m³</span>' : '') +
+    (kwh ? '<span class="chip"><b>' + br(kwh, 0) + '</b> kWh</span><span class="chip">R$ <b>' + br(rs, 0) + '</b></span>' : '') +
+    (semEq ? '<span class="chip">' + semEq + ' sem equipamento</span>' : '') +
+    (irr.length > 1 ? '<span class="tot-ordem">Ordem: ' + ordem.map((p, i) => (i + 1) + 'º ' + esc(p.nome) + ' <small>(' + br(p.afd > 0 ? (p.deficit / p.afd) * 100 : 0, 0) + '% da AFD)</small>').join(' · ') + '</span>' : '') +
+    '</div>';
+}
 /** Cartões da tela Hoje ficam recolhidos; o toque no cabeçalho abre. Guarda quais estão abertos. */
 const ABERTOS = new Set(ler('irrigacao_abertos', []));
 function cardAberto(chave) { return ABERTOS.has(chave); }
@@ -774,7 +809,7 @@ function blocoLancei(p) {
     '<div class="lancei-conf" hidden><p>Registrar irrigação de <b>' + esc(dataBr(hojeIso())) + '</b> no <b>' + esc(p.nome) + '</b>: percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> ≈ <b>' + br(liq, 1) + ' mm</b> líquidos' + (p.rec.voltas > 1 ? ' (1 das ' + p.rec.voltas + ' voltas do plano)' : '') + '.</p>' +
     '<div class="toolbar" style="margin:0"><button type="button" class="btn btn-primary btn-sm" data-act="lancei-ok" data-pct="' + Math.round(p.rec.percentimetroPct) + '" data-mm="' + (l ? '' : liq.toFixed(1)) + '">Confirmar</button><button type="button" class="btn btn-outline btn-sm" data-act="lancei-nao">Cancelar</button><a class="muted" href="#/lancar" style="margin-left:auto;font-size:12px">outro valor</a></div></div></div>';
 }
-function cardPivo(p) {
+function cardPivo(p, ordem) {
   if (!p.decisao) {
     const talhao = p.semBalanco || /^t/i.test(String(p.tipo || ''));
     const cabT = '<div class="row"><div><h2>' + (talhao ? ico('solo') + ' ' : '') + esc(p.nome) + '</h2><div class="tags"><span class="tag">' + esc(p.cultura) + '</span>' +
@@ -809,7 +844,7 @@ function cardPivo(p) {
     : pj && pj.proximaIrrigacao ? 'Próxima irrigação prevista <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' d, sem chuva)' : pj && pj.dias && pj.dias.length ? 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias' : 'ETc ' + br(p.etc, 1) + ' mm · Kc ' + br(p.kc, 2);
   const cab = '<div class="row"><div><h2>' + esc(p.nome) + '</h2><div class="tags"><span class="tag">' + esc(p.cultura) + '</span><span class="tag">' + esc(p.estadio) + '</span><span class="tag">' + esc(p.das) + ' DAS' +
     (p.emergenciaDias ? ' · ' + esc(p.dae) + ' DAE' : '') + '</span>' + (fim ? '<span class="tag tag-erro">ciclo encerrado</span>' : '') + (p.fonte ? '<span class="tag">' + ico('agua') + ' ' + esc(p.fonte) + '</span>' : '') + '</div></div>' +
-    '<span class="badge ' + classeDec(p.decisao) + '">' + SEM_ICONE[st] + ' ' + esc(p.decisao) + '</span></div>' +
+    '<span class="badge ' + classeDec(p.decisao) + '">' + (ordem ? '<i class="ordem">' + ordem + 'º</i> ' : '') + SEM_ICONE[st] + ' ' + esc(p.decisao) + '</span></div>' +
     linhaCiclo(p) + barraAgua(p) + faixaDias(p) +
     '<p class="linha-resumo">' + linha + (p.avisoChuva ? ' · ' + ico('chuva') + ' chuva prevista' : '') + (naFrente.length ? ' · ' + ico('alerta') + ' ' + naFrente.length + ' alerta' + (naFrente.length > 1 ? 's' : '') : '') + '</p>';
   const corpo = principal + avisos +

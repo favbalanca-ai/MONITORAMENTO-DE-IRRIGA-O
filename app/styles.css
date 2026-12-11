@@ -203,6 +203,12 @@ h1,h2,h3{letter-spacing:-.01em}
 .lancei-conf p{margin:0 0 8px}
 .lancei-feito{margin-top:10px;font-size:13px;color:var(--green)}
 .lancei-feito b{color:var(--ink)}
+/* totais do dia e ordem no cartão-resumo */
+.totais-hoje{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.18)}
+.totais-hoje .tot-rot{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.8;margin-right:2px}
+.totais-hoje .tot-ordem{flex-basis:100%;font-size:12.5px;margin-top:2px}
+.totais-hoje .tot-ordem small{opacity:.75}
+.badge .ordem{font-style:normal;background:rgba(0,0,0,.12);border-radius:999px;padding:0 6px;font-size:11px}
 /* Estação agora */
 .estacao{background:linear-gradient(135deg,#2e7d8c 0%,#4fb0c0 100%);color:#fff;border:0}
 .estacao .est-stat{background:rgba(255,255,255,.2)}

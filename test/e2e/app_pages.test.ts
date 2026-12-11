@@ -145,6 +145,8 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   assert.match(card, /Plano: 3 voltas de 10,8 mm a 51%/);
   assert.match(card, /déficit zera em ≈ \d+ dias rodando direto/);
   assert.match(await page.locator(".resumo").innerText(), /1 pivô pra irrigar/);
+  // totais do dia: a volta de hoje de cada pivô em IRRIGAR (lâmina bruta, m³ pela área, kWh e R$)
+  assert.match(await page.locator(".totais-hoje").innerText(), /PRA HOJE\s+1 pivô\s+1\d mm brutos\s+[\d.]+ m³\s+[\d.]+ kWh\s+R\$ [\d.]+/i);
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /PDF/ }).click()]);
   assert.equal(pdf.suggestedFilename(), "2026-02-08.pdf");
   await page.getByText(/2026-02-08\.pdf pronto/).waitFor();
