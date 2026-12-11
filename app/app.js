@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-41';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-42';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -571,7 +571,7 @@ V.hoje = function () {
   const r = DADOS.resumo;
   if (!r) return '<div class="card vazio">' + esc(DADOS.erroCalculo || 'A planilha ainda não calculou nenhum dia.') + '</div>';
   const c = climaResumo() || r.clima, ult = estacao().ultimaLeitura;
-  const pivos = pivosResumo();
+  const pivos = pivosResumo(), parada = avisoEstacaoParada(ult);
   // resumo do dia: quantos pivôs em cada estado + chuva prevista + próxima irrigação mais perto
   const cont = { ruim: 0, atencao: 0, bom: 0, sem: 0 }; pivos.forEach((p) => { cont[semaforo(p)]++; });
   const pv = estacao().previsao, prox2 = pv && pv.dias ? pv.dias.filter((d) => d.data > r.dia).slice(0, 2) : [];
@@ -587,13 +587,26 @@ V.hoje = function () {
     totaisHoje(pivos) +
     '<p class="muted" style="margin-top:8px">Calculado ' + esc(dataBr(r.calculadoEm)) + ' ' + esc((r.calculadoEm || '').slice(11, 16)) +
     (ult ? ' · estação ' + esc(ult.quando.slice(11, 16)) + (ult.tempC != null ? ' ' + br(ult.tempC, 0) + '°' : '') : '') + ' · <a href="#/clima">ver o clima</a></p>' +
-    (c.estimados && c.estimados.length ? '<ul class="alertas"><li>Estação sem dado de ' + esc(c.estimados.join(', ')) + ' — usado o dia vizinho.</li></ul>' : '') + '</div>';
+    (c.estimados && c.estimados.length || parada ? '<ul class="alertas">' + (parada ? '<li class="grave">' + ico('alerta') + '<span>' + parada + '</span></li>' : '') +
+      (c.estimados && c.estimados.length ? '<li>Estação sem dado de ' + esc(c.estimados.join(', ')) + ' — usado o dia vizinho.</li>' : '') + '</ul>' : '') + '</div>';
   const res = reservatoriosResumo();
   if (res.length) h += '<div class="cards">' + res.map(cardReservatorio).join('') + '</div>';
   const ordem = ordenarPivos(pivos);
   h += '<div class="cards">' + ordem.map((p, i) => cardPivo(p, cont.ruim > 1 && semaforo(p) === 'ruim' ? i + 1 : 0)).join('') + '</div>';
   return h || '<div class="card vazio">Nenhum pivô ativo.</div>';
 };
+/** A partir de quantos minutos sem leitura o cartão de cima grita que a estação parou. */
+const ESTACAO_PARADA_MIN = 60;
+/** Aviso vermelho (HTML) quando a estação está há mais de 1 h sem mandar leitura — o cálculo das 18h sai estimado. Null = tudo bem. */
+function avisoEstacaoParada(ult) {
+  if (!estacao().temEstacao && !ult) return null;
+  if (!ult || !ult.quando) return 'Estação parada: nenhuma leitura chegou à planilha ainda. Veja Wi‑Fi e energia da estação e a aba LOG da planilha.';
+  const min = Math.round((Date.now() - Date.parse(ult.quando)) / 60000);
+  if (!(min > ESTACAO_PARADA_MIN)) return null;
+  const ha = min >= 2880 ? Math.round(min / 1440) + ' dias' : min >= 120 ? Math.round(min / 60) + ' h' : min + ' min';
+  return '<b>Estação parada:</b> sem leitura há ' + ha + ' (última ' + esc(dataBr(ult.quando)) + ' ' + esc(ult.quando.slice(11, 16)) + '). ' +
+    'O cálculo das 18h sai estimado — veja Wi‑Fi e energia da estação, a tela <a href="#/clima">Clima</a> e a aba LOG da planilha.';
+}
 /** Pivôs em ordem de urgência: quem precisa irrigar primeiro (déficit maior em relação à AFD), depois atenção, bom, sem dados; talhões por último. */
 function ordenarPivos(pivos) {
   const peso = { ruim: 0, atencao: 1, bom: 2, sem: 3 };

@@ -145,6 +145,8 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   assert.match(card, /Plano: 3 voltas de 10,8 mm a 51%/);
   assert.match(card, /déficit zera em ≈ \d+ dias rodando direto/);
   assert.match(await page.locator(".resumo").innerText(), /1 pivô pra irrigar/);
+  // a última leitura da planilha de teste é de 2026: pro relógio de hoje a estação está parada há meses → aviso vermelho no cartão de cima
+  assert.match(await page.locator(".resumo .alertas li.grave").innerText(), /Estação parada: sem leitura há \d+ dias \(última 08\/02 13:30\)\. O cálculo das 18h sai estimado/);
   // totais do dia: a volta de hoje de cada pivô em IRRIGAR (lâmina bruta, m³ pela área, kWh e R$)
   assert.match(await page.locator(".totais-hoje").innerText(), /PRA HOJE\s+1 pivô\s+1\d mm brutos\s+[\d.]+ m³\s+[\d.]+ kWh\s+R\$ [\d.]+/i);
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /PDF/ }).click()]);

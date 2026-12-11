@@ -1060,7 +1060,8 @@ function calcularFazenda_(cfg, areas, dia, previsao, irrig, umid, reservatorios,
   });
   var climaDia = clima[clima.length - 1];
   var et0Dia = et0De(climaDia);
-  var climaMsg = Object.assign({}, climaDia, { et0: et0Dia });
+  var ultLeitura = ultimaLeitura_(cfg.chave);   // pro relatório avisar se a estação parou de mandar leitura
+  var climaMsg = Object.assign({}, climaDia, { et0: et0Dia, ultimaLeitura: ultLeitura ? ultLeitura.quando : null });
   var balReservatorios = balancoReservatorios_(cfg, (reservatorios || []).filter(function (r) { return r.chaveFazenda === cfg.chave; }), itens, irrig, niveis || [], dia, diasPrev);
   var rotulo = lerFazendas_().length > 1 ? cfg.nome : "";   // com uma fazenda só, o nome não precisa aparecer
   var msg = Motor.montarMensagem(dia, climaMsg, itens, diasPrev, rotulo, balReservatorios);
@@ -2190,7 +2191,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-25";
+var VERSAO_SERVIDOR = "2026.10.16-26";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;

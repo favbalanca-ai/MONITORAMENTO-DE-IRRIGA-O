@@ -2703,6 +2703,29 @@ var Motor = (function () {
           ? `Com a chuva prevista pra ${br(chuva.data)}, aguenta até ${br(pj.proximaComChuva)} (em ${pj.emDiasComChuva} dia${pj.emDiasComChuva === 1 ? "" : "s"})`
           : `Com a chuva prevista pra ${br(chuva.data)}, não precisa irrigar nos próximos ${pj.horizonte} dias`;
   }
+  /** A partir de quantas horas sem leitura o relatório avisa que a estação parou. */
+  const ESTACAO_PARADA_H = 3;
+  /**
+   * Aviso de estação parada: a janela do dia fecha às 18h; se a última leitura gravada é de mais de
+   * `ESTACAO_PARADA_H` horas antes disso (ou não há leitura nenhuma), o clima do dia saiu estimado.
+   * Só avisa quando quem chamou informou `ultimaLeitura` (undefined = não sabe). Hora local × hora local,
+   * sem fuso: a diferença é a mesma.
+   */
+  function avisoEstacaoParada(data, clima) {
+      if (clima.ultimaLeitura === undefined)
+          return null;
+      if (!clima.ultimaLeitura)
+          return "Estação parada: nenhuma leitura gravada. O clima deste dia é estimado — veja Wi‑Fi e energia da estação e o LOG.";
+      const fim = Date.parse(`${data}T18:00:00Z`), ult = Date.parse(`${clima.ultimaLeitura.slice(0, 16)}:00Z`);
+      if (!Number.isFinite(ult))
+          return null;
+      const horas = (fim - ult) / 3600000;
+      if (horas < ESTACAO_PARADA_H)
+          return null;
+      const quando = `${clima.ultimaLeitura.slice(11, 16)} de ${br(clima.ultimaLeitura.slice(0, 10))}`;
+      const ha = horas >= 48 ? `${Math.round(horas / 24)} dias` : `${Math.round(horas)} h`;
+      return `Estação parada: sem leitura há ${ha} (última ${quando}). O clima deste dia saiu estimado — veja Wi‑Fi e energia da estação e o LOG.`;
+  }
   function montarMensagem(data, clima, itens, previsao = [], nomeFazenda = "", reservatorios = []) {
       const irrigar = itens.filter((i) => i.linha?.decisao === "IRRIGAR").length;
       const assunto = `Manejo ${br(data)}${nomeFazenda ? ` · ${nomeFazenda}` : ""}: ${irrigar ? `irrigar ${irrigar} pivô(s)` : "nenhum pivô para irrigar"}`;
@@ -2718,6 +2741,9 @@ var Motor = (function () {
           (clima.horasSol !== undefined ? ` · sol ${n1(clima.horasSol)} h` : "") + ` · ${clima.n} de 144 leituras`);
       if (clima.estimados?.length)
           l.push(`⚠️ Estação sem dado de ${clima.estimados.join(", ")}: valores do dia vizinho.`);
+      const parada = avisoEstacaoParada(data, clima);
+      if (parada)
+          l.push(`🔴 ${parada}`);
       const prox = previsao.filter((d) => d.data > data).slice(0, 3);
       if (prox.length) {
           const p = chuvaPrevista(previsao, data, 2);
@@ -2826,6 +2852,9 @@ var Motor = (function () {
       html += `<div style="background:#f4f6f8;border-radius:10px;padding:8px 12px;margin-bottom:10px">ET₀ <b>${n1(clima.et0)}</b> mm · chuva <b>${n1(clima.chuva)}</b> mm · ${n0(clima.tmin)}–${n0(clima.tmax)} °C · UR ${n0(clima.ur)}% · vento ${n1(clima.vento)} m/s · ${clima.n}/144 leituras`;
       if (clima.estimados?.length)
           html += `<br><span style="color:#b7791f">⚠️ Estação sem dado de ${h(clima.estimados.join(", "))}: valores do dia vizinho.</span>`;
+      const parada = avisoEstacaoParada(data, clima);
+      if (parada)
+          html += `<br><span style="color:#b00020;font-weight:600">🔴 ${h(parada)}</span>`;
       if (prox.length)
           html += `<br>🌧 Previsão: ${prox.map((d) => `${h(br(d.data))} <b>${d.chuvaMm === null ? "?" : n1(d.chuvaMm)}</b> mm${d.probPct === null ? "" : ` (${n0(d.probPct)}%)`}`).join(" · ")} — ${n1(p2.mm)} mm em 2 dias${prox[0]?.resumo ? `<br><span style="color:#64757d">INMET amanhã: ${h(prox[0].resumo)}</span>` : ""}`;
       const f1 = prox[0]?.faixaChuva;
@@ -2945,5 +2974,5 @@ var Motor = (function () {
     };
   }
 
-  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, montarMensagem, montarMensagemHtml, montarAlerta };
+  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, montarMensagem, montarMensagemHtml, montarAlerta };
 })();

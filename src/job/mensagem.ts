@@ -130,9 +130,33 @@ function textoComChuva(pj: { dias: { acao: string; data: string; chuvaConta: num
     : `Com a chuva prevista pra ${br(chuva.data)}, não precisa irrigar nos próximos ${pj.horizonte} dias`;
 }
 
+/** Clima do dia do relatório, com a ET₀ e (opcional) a hora local da última leitura gravada da estação. */
+export type ClimaRelatorio = DiaClima & { et0: number; ultimaLeitura?: string | null };
+
+/** A partir de quantas horas sem leitura o relatório avisa que a estação parou. */
+export const ESTACAO_PARADA_H = 3;
+
+/**
+ * Aviso de estação parada: a janela do dia fecha às 18h; se a última leitura gravada é de mais de
+ * `ESTACAO_PARADA_H` horas antes disso (ou não há leitura nenhuma), o clima do dia saiu estimado.
+ * Só avisa quando quem chamou informou `ultimaLeitura` (undefined = não sabe). Hora local × hora local,
+ * sem fuso: a diferença é a mesma.
+ */
+export function avisoEstacaoParada(data: DataISO, clima: Pick<ClimaRelatorio, "ultimaLeitura">): string | null {
+  if (clima.ultimaLeitura === undefined) return null;
+  if (!clima.ultimaLeitura) return "Estação parada: nenhuma leitura gravada. O clima deste dia é estimado — veja Wi‑Fi e energia da estação e o LOG.";
+  const fim = Date.parse(`${data}T18:00:00Z`), ult = Date.parse(`${clima.ultimaLeitura.slice(0, 16)}:00Z`);
+  if (!Number.isFinite(ult)) return null;
+  const horas = (fim - ult) / 3_600_000;
+  if (horas < ESTACAO_PARADA_H) return null;
+  const quando = `${clima.ultimaLeitura.slice(11, 16)} de ${br(clima.ultimaLeitura.slice(0, 10))}`;
+  const ha = horas >= 48 ? `${Math.round(horas / 24)} dias` : `${Math.round(horas)} h`;
+  return `Estação parada: sem leitura há ${ha} (última ${quando}). O clima deste dia saiu estimado — veja Wi‑Fi e energia da estação e o LOG.`;
+}
+
 export function montarMensagem(
   data: DataISO,
-  clima: DiaClima & { et0: number },
+  clima: ClimaRelatorio,
   itens: ItemRelatorio[],
   previsao: DiaPrevisao[] = [],
   nomeFazenda = "",
@@ -150,6 +174,8 @@ export function montarMensagem(
   l.push(`ET₀ ${n1(clima.et0)} mm · chuva ${n1(clima.chuva)} mm · ${n0(clima.tmin)}–${n0(clima.tmax)} °C · UR ${n0(clima.ur)}% · vento ${n1(clima.vento)} m/s` +
     (clima.horasSol !== undefined ? ` · sol ${n1(clima.horasSol)} h` : "") + ` · ${clima.n} de 144 leituras`);
   if (clima.estimados?.length) l.push(`⚠️ Estação sem dado de ${clima.estimados.join(", ")}: valores do dia vizinho.`);
+  const parada = avisoEstacaoParada(data, clima);
+  if (parada) l.push(`🔴 ${parada}`);
   const prox = previsao.filter((d) => d.data > data).slice(0, 3);
   if (prox.length) {
     const p = chuvaPrevista(previsao, data, 2);
@@ -228,7 +254,7 @@ const h = (t: unknown) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "
 /** Versão em HTML do mesmo relatório, para o e-mail (cores do semáforo e tabelinha por pivô). */
 export function montarMensagemHtml(
   data: DataISO,
-  clima: DiaClima & { et0: number },
+  clima: ClimaRelatorio,
   itens: ItemRelatorio[],
   previsao: DiaPrevisao[] = [],
   linkApp = "",
@@ -247,6 +273,8 @@ export function montarMensagemHtml(
   if (rs.ha > 0) html += `<div style="margin-bottom:6px"><b>Hoje:</b> ${n0(rs.aguaM3)} m³ de água em ${n1(rs.ha)} ha · ${n0(rs.kwh)} kWh · R$ ${n2(rs.custo)}</div>`;
   html += `<div style="background:#f4f6f8;border-radius:10px;padding:8px 12px;margin-bottom:10px">ET₀ <b>${n1(clima.et0)}</b> mm · chuva <b>${n1(clima.chuva)}</b> mm · ${n0(clima.tmin)}–${n0(clima.tmax)} °C · UR ${n0(clima.ur)}% · vento ${n1(clima.vento)} m/s · ${clima.n}/144 leituras`;
   if (clima.estimados?.length) html += `<br><span style="color:#b7791f">⚠️ Estação sem dado de ${h(clima.estimados.join(", "))}: valores do dia vizinho.</span>`;
+  const parada = avisoEstacaoParada(data, clima);
+  if (parada) html += `<br><span style="color:#b00020;font-weight:600">🔴 ${h(parada)}</span>`;
   if (prox.length) html += `<br>🌧 Previsão: ${prox.map((d) => `${h(br(d.data))} <b>${d.chuvaMm === null ? "?" : n1(d.chuvaMm)}</b> mm${d.probPct === null ? "" : ` (${n0(d.probPct)}%)`}`).join(" · ")} — ${n1(p2.mm)} mm em 2 dias${prox[0]?.resumo ? `<br><span style="color:#64757d">INMET amanhã: ${h(prox[0].resumo)}</span>` : ""}`;
   const f1 = prox[0]?.faixaChuva;
   if (f1) html += `<br><span style="color:#64757d">Modelos amanhã: ${h(textoFaixaModelos(f1))}</span>`;

@@ -9,7 +9,9 @@ feitos sem internet.
 - **Hoje** — o cartão-resumo traz, quando há pivô em IRRIGAR, os **totais do dia** (pivôs, mm brutos, m³ pela
   área, kWh e R$ da volta de hoje de cada um) e, com mais de um, a **ordem** de urgência (déficit em % da AFD);
   os cartões dos pivôs vêm nessa ordem (irrigar → atenção → bom → sem dados, talhões por último) e os em IRRIGAR
-  recebem 1º, 2º… no selo. Os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, barra e uma linha-resumo; o
+  recebem 1º, 2º… no selo. Se a estação está há mais de **1 h sem mandar leitura** (ou nenhuma chegou ainda), o
+  cartão-resumo mostra um aviso vermelho **Estação parada** com a hora da última leitura — o cálculo das 18h sai
+  estimado. Os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, barra e uma linha-resumo; o
   toque abre o resto e o app lembra quais ficaram abertos. No cabeçalho de cada pivô: a linha do **ciclo** (dia do
   ciclo / total, quantos faltam), a **água no solo em %** da CAD com quatro faixas (vermelho = déficit passou da AFD,
   amarelo = pede irrigação, verde = adequado, azul = quase cheio) e a seta onde o pivô está, e a **faixa de 5 dias**

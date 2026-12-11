@@ -299,6 +299,10 @@ h1,h2,h3{letter-spacing:-.01em}
 .alertas{list-style:none;margin-top:10px;display:flex;flex-direction:column;gap:6px}
 .alertas li{background:var(--amber-soft);color:#7a5200;border-radius:10px;padding:7px 10px;font-size:13px;display:flex;gap:7px;align-items:flex-start}
 .alertas li .svg{margin-top:2px}
+.alertas li.grave{background:var(--red-soft);color:#7a1d1d;font-weight:500}
+.alertas li.grave a{color:inherit;text-decoration:underline}
+:root[data-tema="escuro"] .alertas li.grave{background:#3d1c1c;color:#ffb4ad}
+@media (prefers-color-scheme: dark){:root[data-tema="auto"] .alertas li.grave{background:#3d1c1c;color:#ffb4ad}}
 .vazio{text-align:center;color:var(--muted);padding:26px 10px}
 
 /* Formulários */

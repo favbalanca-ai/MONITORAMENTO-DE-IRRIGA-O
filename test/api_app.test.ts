@@ -281,7 +281,10 @@ test("previsão: Open-Meteo dá os mm, INMET o texto; vai para a aba, o app e o 
   assert.equal(pv2.decisao, "NÃO IRRIGAR");
   assert.ok(pv2.projecao.emDias !== null && pv2.projecao.emDias >= 1, JSON.stringify(pv2.projecao));
   amb.aba("PIVOS").set(2, 15, 5);
-  assert.match(amb.chamar<{ texto: string }>("calcular_", "2026-02-08").texto, /🌧 Previsão: 09\/02 12,4 mm/);
+  const texto08 = amb.chamar<{ texto: string }>("calcular_", "2026-02-08").texto;
+  assert.match(texto08, /🌧 Previsão: 09\/02 12,4 mm/);
+  // a última leitura gravada é das 13:30 de 08/02: 4h30 (≈ 5 h) antes do fim da janela → o relatório acusa a estação parada
+  assert.match(texto08, /🔴 Estação parada: sem leitura há 5 h \(última 13:30 de 08\/02\)/);
 
   // INMET fora do ar: continua com o Open-Meteo e registra no LOG
   amb.respostaHttp = (url) => (url.includes("hourly=") ? { code: 200, corpo: omHoras } : url.includes("open-meteo") ? { code: 200, corpo: om } : { code: 503, corpo: {} });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { avisoChuva, chuvaPrevista, descricaoTempo, iconeTempo, juntarPrevisao, lerInmet, lerOpenMeteo, resumoPrevisao, urlOpenMeteo } from "../src/motor/index.ts";
-import { montarMensagem } from "../src/job/mensagem.ts";
+import { montarMensagem, montarMensagemHtml } from "../src/job/mensagem.ts";
 
 const om = JSON.parse(readFileSync(new URL("./fixtures/previsao_openmeteo.json", import.meta.url), "utf8"));
 const inmet = JSON.parse(readFileSync(new URL("./fixtures/previsao_inmet.json", import.meta.url), "utf8"));
@@ -103,6 +103,16 @@ test("relatório das 18h ganha a linha da previsão e o aviso no pivô que vai i
   assert.match(m.texto, /🌧 Previsão de 20,5 mm de chuva até 10\/02 .* avalie adiar/);
   const sem = montarMensagem("2026-02-08", clima, [{ pivo: { nome: "Pivô 2", cultura: { nome: "Soja" } }, linha }]);
   assert.doesNotMatch(sem.texto, /Previsão/);
+  assert.doesNotMatch(sem.texto, /Estação parada/); // sem saber da última leitura, não acusa
+  // estação parada: última leitura 4h40 antes do fim da janela (18h) → aviso vermelho no texto e no HTML
+  const parada = montarMensagem("2026-02-08", { ...clima, ultimaLeitura: "2026-02-08T13:20" }, [{ pivo: { nome: "Pivô 2", cultura: { nome: "Soja" } }, linha }]);
+  assert.match(parada.texto, /🔴 Estação parada: sem leitura há 5 h \(última 13:20 de 08\/02\)\. O clima deste dia saiu estimado/);
+  const html = montarMensagemHtml("2026-02-08", { ...clima, ultimaLeitura: "2026-02-06T13:20" }, [{ pivo: { nome: "Pivô 2", cultura: { nome: "Soja" } }, linha }]);
+  assert.match(html, /Estação parada: sem leitura há 2 dias \(última 13:20 de 06\/02\)/);
+  // leitura recente (17:50) ou de depois das 18h (recálculo de um dia antigo): nada
+  assert.doesNotMatch(montarMensagem("2026-02-08", { ...clima, ultimaLeitura: "2026-02-08T17:50" }, []).texto, /Estação parada/);
+  assert.doesNotMatch(montarMensagem("2026-02-08", { ...clima, ultimaLeitura: "2026-02-09T09:00" }, []).texto, /Estação parada/);
+  assert.match(montarMensagem("2026-02-08", { ...clima, ultimaLeitura: null }, []).texto, /Estação parada: nenhuma leitura gravada/);
 });
 
 test("pulverização: Delta T, semáforo por instante e janelas boas nas horas previstas", async () => {
