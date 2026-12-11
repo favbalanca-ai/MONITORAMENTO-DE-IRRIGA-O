@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-37';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-38';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -702,9 +702,18 @@ function barraAgua(p) {
     '<div class="agua-rotulo"><span><b>' + br(pct, 0) + '%</b> <em class="zona zona-' + zona + '">' + nome + '</em></span><span class="muted">Déficit <b>' + br(p.deficit, 1) + ' mm</b> · AFD ' + br(p.afd, 1) + (p.laminaMinimaMm != null ? ' · mín. ' + br(p.laminaMinimaMm, 0) : '') + ' mm</span></div></div>';
 }
 /** Faixa de 5 dias do pivô: hoje + 4 dias da projeção "com chuva" (✓ aguenta · 💧 irrigar · 🌧 chuva que segura). */
-function faixaDias(p) {
+/** Projeção com os campos novos ("com chuva"); planilha antiga só manda `deficit`: completa pelo déficit sem chuva. */
+function projecaoCompleta(p) {
   const pj = p.projecao;
-  if (!pj || !pj.dias || !pj.dias.length) return '';
+  if (!pj || !pj.dias || !pj.dias.length) return null;
+  if (pj.dias[0].acao) return Object.assign({ horizonte: pj.dias.length }, pj);
+  const lam = p.laminaMinimaMm;
+  const dias = pj.dias.map((d) => ({ data: d.data, deficit: d.deficit, chuvaMm: 0, probPct: null, chuvaConta: 0, deficitComChuva: d.deficit, acao: lam != null && d.deficit >= lam ? 'irrigar' : 'ok', irrigarMm: lam != null && d.deficit >= lam ? d.deficit : null }));
+  return Object.assign({}, pj, { dias, horizonte: dias.length, proximaComChuva: pj.proximaIrrigacao, emDiasComChuva: pj.emDias, antiga: true });
+}
+function faixaDias(p) {
+  const pj = projecaoCompleta(p);
+  if (!pj) return '';
   const hojeIso = DADOS && DADOS.resumo ? DADOS.resumo.dia : '';
   const rot = (iso) => '<small>' + esc(diaSemana(iso)) + ' ' + esc(String(Number(iso.slice(8, 10)))) + '</small>';
   const tiles = [];
@@ -717,11 +726,11 @@ function faixaDias(p) {
     else if (d.acao === 'chuva') tiles.push('<div class="dia chuva" title="' + tt + '">' + rot(d.data) + '<b>🌧 ' + br(d.chuvaMm, 0) + '</b><em>' + (d.probPct != null ? br(d.probPct, 0) + '%' : 'chuva') + '</em></div>');
     else tiles.push('<div class="dia ok" title="' + tt + '">' + rot(d.data) + '<b>✓</b><em>' + br(d.deficitComChuva, 0) + ' mm' + (d.chuvaMm >= 1 ? ' 🌧' : '') + '</em></div>');
   });
-  return '<div class="faixa-dias">' + tiles.join('') + '</div>' + fraseFaixa(p);
+  return '<div class="faixa-dias">' + tiles.join('') + '</div>' + fraseFaixa(p, pj) +
+    (pj.antiga ? '<p class="muted" style="margin-top:4px">Planilha antiga: a faixa não conta a chuva prevista. Cole o Code.gs/Motor.gs novos.</p>' : '');
 }
 /** Frase embaixo da faixa: quando vai precisar, com e sem a chuva prevista. */
-function fraseFaixa(p) {
-  const pj = p.projecao;
+function fraseFaixa(p, pj) {
   const dia = (iso) => '<b>' + esc(diaSemana(iso)) + ' ' + esc(dataBr(iso).slice(0, 5)) + '</b>';
   const chuva = pj.dias.find((d) => d.chuvaConta > 0);
   const sem = pj.proximaIrrigacao && pj.proximaIrrigacao !== (DADOS && DADOS.resumo ? DADOS.resumo.dia : '') ? pj.proximaIrrigacao : null;
