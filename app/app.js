@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-39';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-40';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -755,6 +755,25 @@ function blocoPlano(r) {
     '<ul class="plano"><li>Rodando direto: <b>' + br(r.tempoTotalH / 24, 1) + ' dias</b> · ' + br(r.energiaTotalKwh, 0) + ' kWh · <b>R$ ' + br(r.custoTotalRs, 0) + '</b> no total.</li>' + venc + '</ul>' +
     '<small class="muted">O percentímetro não muda quanto o pivô aplica por dia, só a lâmina de cada passada. Cada volta vale uma irrigação lançada.</small></div>';
 }
+/** Irrigação já lançada hoje neste pivô (na planilha ou na fila), em mm líquidos; null se nenhuma. */
+function lancadoHoje(nome) {
+  const hoje = hojeIso();
+  let mm = 0, tem = false;
+  fila().filter((x) => x.op === 'lancar' && x.d.tipo === 'irrigacao' && x.d.pivo === nome && x.d.data === hoje).forEach((x) => { tem = true; const v = itemDeFila(x).valores[0]; if (isFinite(v)) mm += v; });
+  lancs().filter((l) => l.tipo === 'irrigacao' && l.pivo === nome && l.data === hoje).forEach((l) => { tem = true; mm += Number(l.valores[0]) || 0; });
+  return tem ? mm : null;
+}
+/** Botão "Lancei a volta": registra a irrigação de hoje com o percentímetro recomendado, sem sair do cartão. */
+function blocoLancei(p) {
+  if (!p.rec) return '';
+  const feito = lancadoHoje(p.nome);
+  if (feito != null) return '<p class="lancei-feito">' + ico('ok') + ' Lançado hoje: <b>' + br(feito, 1) + ' mm</b> líquidos · <a href="#/lancar">ver lançamentos</a></p>';
+  const l = laminaDoPct(p.nome, Math.round(p.rec.percentimetroPct));
+  const liq = l ? l.liquidaMm : p.rec.laminaBrutaMm * ((numBR((pivosCadastro().find((x) => x.nome === p.nome) || {}).eficienciaPct) || 85) / 100);
+  return '<div class="lancei" data-pivo="' + esc(p.nome) + '"><button type="button" class="btn btn-primary btn-block" data-act="lancei">' + ico('ok') + ' Lancei a volta de hoje</button>' +
+    '<div class="lancei-conf" hidden><p>Registrar irrigação de <b>' + esc(dataBr(hojeIso())) + '</b> no <b>' + esc(p.nome) + '</b>: percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> ≈ <b>' + br(liq, 1) + ' mm</b> líquidos' + (p.rec.voltas > 1 ? ' (1 das ' + p.rec.voltas + ' voltas do plano)' : '') + '.</p>' +
+    '<div class="toolbar" style="margin:0"><button type="button" class="btn btn-primary btn-sm" data-act="lancei-ok" data-pct="' + Math.round(p.rec.percentimetroPct) + '" data-mm="' + (l ? '' : liq.toFixed(1)) + '">Confirmar</button><button type="button" class="btn btn-outline btn-sm" data-act="lancei-nao">Cancelar</button><a class="muted" href="#/lancar" style="margin-left:auto;font-size:12px">outro valor</a></div></div></div>';
+}
 function cardPivo(p) {
   if (!p.decisao) {
     const talhao = p.semBalanco || /^t/i.test(String(p.tipo || ''));
@@ -774,7 +793,7 @@ function cardPivo(p) {
         '<div><small>Lâmina bruta</small><b>' + br(p.rec.laminaBrutaMm, 1) + '</b><em>mm</em></div><div><small>' + (p.rec.ponta ? 'Ligar às ' + esc(p.rec.ponta.inicioSugerido) : 'Energia') + '</small><b>R$ ' + br(p.rec.custoRs, 0) + '</b><em>' + br(p.rec.energiaKwh, 0) + ' kWh' +
         (p.rec.ponta ? ' · na ponta R$ ' + br(p.rec.ponta.custoPiorRs, 0) : '') + '</em></div></div>' +
         (pj && pj.deficitFimVoltaMm != null ? '<p class="muted" style="margin-top:6px">Ao fim da volta o déficit chega a ≈ <b>' + br(pj.deficitFimVoltaMm, 1) + ' mm</b>' + (p.rec.limitado && !p.rec.voltas ? ' · uma volta não repõe tudo' : '') + '.</p>' : '') +
-        blocoPlano(p.rec)
+        blocoPlano(p.rec) + blocoLancei(p)
       : '<p class="muted" style="margin-top:8px">Cadastre o equipamento do pivô para ver percentímetro, tempo e custo.</p>';
   } else if (pj && pj.dias && pj.dias.length) {
     principal = '<p class="prox">' + ico('calendario') + ' ' + (pj.proximaIrrigacao ? 'Próxima irrigação prevista: <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' dia' + (pj.emDias === 1 ? '' : 's') + ', sem chuva)' : 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias (sem chuva)') + '</p>';
@@ -2405,6 +2424,15 @@ document.addEventListener('click', async (ev) => {
   else if (act === 'rosa-periodo') rosaPeriodo($('#r-de').value, $('#r-ate').value, $('#r-hde').value, $('#r-hate').value);
   else if (act === 'rosa-24h') { ROSA = null; route({ manterRolagem: true }); }
   else if (act === 'hist-csv') { if (HIST) csvHist(HIST); }
+  else if (act === 'lancei') { const c = a.parentElement.querySelector('.lancei-conf'); c.hidden = !c.hidden; a.hidden = !c.hidden; }
+  else if (act === 'lancei-nao') { const w = a.closest('.lancei'); w.querySelector('.lancei-conf').hidden = true; w.querySelector('[data-act="lancei"]').hidden = false; }
+  else if (act === 'lancei-ok') {
+    const w = a.closest('.lancei'), pivo = w.dataset.pivo;
+    const d = { id: novoId(), tipo: 'irrigacao', pivo, data: hojeIso(), fazenda: chaveAtual(), mm: a.dataset.mm || '', percentimetro: a.dataset.mm ? '' : a.dataset.pct, obs: 'pelo cartão Hoje' };
+    const fi = fila(); fi.push({ op: 'lancar', id: d.id, d }); salvaFila(fi);
+    toast(navigator.onLine === false ? '📴 Guardado no celular. Sobe quando a internet voltar.' : '✅ Lançado. Enviando para a planilha…');
+    route({ manterRolagem: true }); enviarFila();
+  }
   else if (act === 'cal-mes') { CAL_MES = a.dataset.mes; const c = $('.cal-card'); if (c && HIST) c.outerHTML = calendarioHist(HIST); }
   else if (act === 'pdf') {
     a.disabled = true; const antes = a.innerHTML; a.textContent = 'Gerando…';

@@ -196,6 +196,13 @@ h1,h2,h3{letter-spacing:-.01em}
 .plano li{margin:3px 0}
 .plano li.ruim{color:var(--red)}
 .plano li.ruim b{color:var(--red)}
+/* botão "Lancei a volta" no cartão do pivô */
+.lancei{margin-top:10px}
+.lancei .btn-block{margin-top:0}
+.lancei-conf{background:var(--green-soft);border-radius:10px;padding:10px 12px;font-size:13px}
+.lancei-conf p{margin:0 0 8px}
+.lancei-feito{margin-top:10px;font-size:13px;color:var(--green)}
+.lancei-feito b{color:var(--ink)}
 /* Estação agora */
 .estacao{background:linear-gradient(135deg,#2e7d8c 0%,#4fb0c0 100%);color:#fff;border:0}
 .estacao .est-stat{background:rgba(255,255,255,.2)}

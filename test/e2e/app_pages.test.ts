@@ -159,7 +159,22 @@ test("operador lança irrigação, a decisão muda e a planilha recebe com o nom
   const amb = planilha();
   const { ctx, page } = await abrir(amb);
   await configurarEEntrar(page, "jose", "4321");
+  // botão "Lancei a volta de hoje" no cartão do pivô: confirma inline e grava pelo percentímetro recomendado
+  await abrirCards(page);
+  await page.getByRole("button", { name: /Lancei a volta de hoje/ }).click();
+  await page.getByText(/Registrar irrigação de 08\/02 no Pivô 2: percentímetro \d+% ≈ \d+,\d mm líquidos \(1 das 3 voltas do plano\)/).waitFor();
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await page.waitForFunction(() => !!document.querySelector(".lancei-feito"));
+  await page.waitForFunction(() => document.querySelector("#sync-status.ok") !== null && !document.querySelector(".badge.pend"));
+  const l0 = amb.aba("IRRIGACOES").objetos();
+  assert.equal(l0.length, 1);
+  assert.match(String(l0[0]!["Obs."]), /percentímetro \d+% .* · pelo cartão Hoje/);
+  assert.equal(l0[0]!["Por"], "José");
+  assert.match(await page.locator(".card.pivo").first().innerText(), /Lançado hoje: \d+,\d mm líquidos/);
   await page.getByRole("link", { name: /Lançar/ }).click();
+  await page.getByRole("button", { name: "Apagar" }).click();
+  await page.getByText("Nada lançado ainda.").waitFor();
+  assert.equal(amb.aba("IRRIGACOES").getLastRow(), 1);
   assert.equal(await page.locator("#l-data").inputValue(), "2026-02-08");
   await page.getByRole("button", { name: "Pela lâmina (mm)" }).click();
   await page.fill("#l-mm", "25");

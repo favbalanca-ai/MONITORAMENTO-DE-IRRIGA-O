@@ -18,7 +18,9 @@ feitos sem internet.
   não cadastrada, ou do percentímetro mínimo), o cartão traz o **plano**: N voltas iguais (lâmina, percentímetro,
   duração de cada), tempo rodando direto, energia e custo totais, a capacidade diária do pivô (mm/dia líquidos,
   igual em qualquer percentímetro) e em quantos dias o déficit zera descontando o consumo — ou o aviso de que o
-  pivô só acompanha o consumo. O déficit nunca passa da CAD (solo no ponto de murcha).
+  pivô só acompanha o consumo. O déficit nunca passa da CAD (solo no ponto de murcha). Botão **Lancei a volta de
+  hoje** no cartão IRRIGAR: confirma ali mesmo (data de hoje, percentímetro recomendado, lâmina estimada) e entra
+  na mesma fila do Lançar; depois o cartão mostra "Lançado hoje: X mm" com link pros lançamentos.
   A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
   tempo da volta, lâmina bruta, custo de energia e alertas. Botão **Recalcular**. Cartão **Próximos dias**
   (na tela Clima) com 7 dias em destaque — tempo (ícone), chuva, chance, temperatura e **quantos modelos
