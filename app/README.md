@@ -14,7 +14,12 @@ feitos sem internet.
   A faixa usa a conta "com chuva" da projeção: desconta a chuva prevista quando a chance é ≥ 50 % e o volume passa
   da chuva mínima, assume que a irrigação pedida hoje foi feita e que cada dia 💧 repõe o déficit. A frase embaixo
   resume ("Com a chuva de seg, aguenta até qua 11/02. Sem ela, irriga seg 09/02."); a decisão oficial continua
-  sem contar chuva. A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
+  sem contar chuva. Quando o déficit não cabe numa volta (a volta passaria da **volta máxima** do pivô, 36 h se
+  não cadastrada, ou do percentímetro mínimo), o cartão traz o **plano**: N voltas iguais (lâmina, percentímetro,
+  duração de cada), tempo rodando direto, energia e custo totais, a capacidade diária do pivô (mm/dia líquidos,
+  igual em qualquer percentímetro) e em quantos dias o déficit zera descontando o consumo — ou o aviso de que o
+  pivô só acompanha o consumo. O déficit nunca passa da CAD (solo no ponto de murcha).
+  A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
   tempo da volta, lâmina bruta, custo de energia e alertas. Botão **Recalcular**. Cartão **Próximos dias**
   (na tela Clima) com 7 dias em destaque — tempo (ícone), chuva, chance, temperatura e **quantos modelos
   veem chuva** com a faixa só desses modelos — "7 de 8 veem chuva (2–10 mm)", 0 mm não é chuva — (Open-Meteo: melhor

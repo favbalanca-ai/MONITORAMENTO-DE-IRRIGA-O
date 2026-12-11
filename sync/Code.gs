@@ -123,6 +123,7 @@ var COLUNAS_PIVOS = [
   ["textura", "Textura do solo", true],
   ["lamina100Mm", "Lâmina bruta a 100% (mm, da placa — opcional)", true],
   ["tempoVolta100H", "Tempo da volta a 100% (h)", true],
+  ["voltaMaxH", "Volta máxima (h, vazio = 36)", true],
   ["densidade", "Densidade do solo (g/cm³)", true],
 ];
 
@@ -564,6 +565,7 @@ function lerPivos_(cfg) {
         eficienciaPct: n(l, "eficienciaPct"), potenciaKw: n(l, "potenciaKw"), tarifaRsKwh: n(l, "tarifaRsKwh"),
         tarifaPontaRsKwh: n(l, "tarifaPontaRsKwh"),
         lamina100Mm: n(l, "lamina100Mm"), tempoVolta100H: n(l, "tempoVolta100H"),
+        voltaMaxH: col.voltaMaxH < 0 ? null : n(l, "voltaMaxH"),
       } : undefined,
       grausDiaCiclo: n(l, "grausDiaCiclo"),
       sensorSolo: n(l, "sensorSolo"),
@@ -1178,6 +1180,9 @@ function salvarResumo_(dia, fazendas, previsoes) {
       if (r) p.rec = {
         laminaBrutaMm: r2(r.laminaBrutaMm), percentimetroPct: Math.round(r.percentimetroPct), tempoVoltaH: r2(r.tempoVoltaH),
         energiaKwh: Math.round(r.energiaKwh), custoRs: r2(r.custoRs), limitado: r.limitadoPelaLaminaMax,
+        voltas: r.voltas, tempoTotalH: r2(r.tempoTotalH), energiaTotalKwh: Math.round(r.energiaTotalKwh), custoTotalRs: r2(r.custoTotalRs),
+        capacidadeDiaMm: r2(r.capacidadeDiaMm), capacidadeDiaLiquidaMm: r2(r.capacidadeDiaLiquidaMm),
+        saldoDiaMm: r.saldoDiaMm === null ? null : r2(r.saldoDiaMm), diasParaRepor: r.diasParaRepor === null ? null : r2(r.diasParaRepor),
         ponta: r.ponta ? { inicioSugerido: r.ponta.inicioSugerido, horasNaPonta: r2(r.ponta.horasNaPonta), custoPiorRs: r2(r.ponta.custoPiorRs) } : null,
       };
       if (l.projecao) p.projecao = {
@@ -2185,7 +2190,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-24";
+var VERSAO_SERVIDOR = "2026.10.16-25";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;

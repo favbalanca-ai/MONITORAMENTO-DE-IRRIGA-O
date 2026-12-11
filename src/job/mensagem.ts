@@ -112,6 +112,15 @@ export function linhasReservatorio(b: BalancoReservatorio): string[] {
   return l;
 }
 
+/** Plano de várias voltas: quantas, quanto tempo rodando direto, custo total e se o pivô vence o consumo. */
+export function textoPlano(r: { voltas: number; laminaBrutaMm: number; percentimetroPct: number; tempoVoltaH: number; tempoTotalH: number; custoTotalRs: number; capacidadeDiaLiquidaMm: number; saldoDiaMm: number | null; diasParaRepor: number | null }): string {
+  const base = `${r.voltas} voltas de ${n1(r.laminaBrutaMm)} mm a ${n0(r.percentimetroPct)}% (${horas(r.tempoVoltaH)} cada), rodando direto ${n1(r.tempoTotalH / 24)} dias, R$ ${n0(r.custoTotalRs)} no total`;
+  const dia = `; o pivô aplica ${n1(r.capacidadeDiaLiquidaMm)} mm/dia líquidos`;
+  if (r.saldoDiaMm === null) return base + dia + ".";
+  if (r.diasParaRepor === null) return base + dia + `, menos que o consumo: rodando direto ele só acompanha, o déficit não baixa.`;
+  return base + dia + `, sobra ${n1(r.saldoDiaMm)} mm/dia sobre o consumo: déficit zera em ≈ ${n0(Math.ceil(r.diasParaRepor))} dias.`;
+}
+
 /** Frase da conta "com chuva" da projeção, só quando a chuva prevista que conta muda o dia da próxima irrigação. */
 function textoComChuva(pj: { dias: { acao: string; data: string; chuvaConta: number }[]; proximaIrrigacao: string | null; proximaComChuva: string | null; emDiasComChuva: number | null; horizonte: number }): string | null {
   const chuva = pj.dias.find((d) => d.chuvaConta > 0);
@@ -183,7 +192,7 @@ export function montarMensagem(
         if (r.ponta) l.push(`   Ligar às *${r.ponta.inicioSugerido}* (fora da ponta): ${n0(r.energiaKwh)} kWh · R$ ${n2(r.custoRs)} — no começo da ponta sairia R$ ${n2(r.ponta.custoPiorRs)}`);
         else l.push(`   Energia ${n0(r.energiaKwh)} kWh · R$ ${n2(r.custoRs)}`);
         if (x.projecao?.deficitFimVoltaMm !== undefined) l.push(`   Déficit ao fim da volta ≈ ${n1(x.projecao.deficitFimVoltaMm)} mm`);
-        if (r.limitadoPelaLaminaMax) l.push("   ⚠️ Uma volta no percentímetro mínimo não repõe tudo: vai precisar de outra.");
+        if (r.limitadoPelaLaminaMax) l.push(`   📋 Plano: ${textoPlano(r)}`);
       } else {
         l.push("   (cadastre o equipamento para ter percentímetro, tempo e custo)");
       }
@@ -277,6 +286,7 @@ export function montarMensagemHtml(
       html += linha("Ajuste", `Percentímetro <b>${n0(r.percentimetroPct)}%</b> · volta ${h(horas(r.tempoVoltaH))} · ${n1(r.laminaBrutaMm)} mm brutos (${n0(r.laminaBrutaMm * areaHa(it.pivo.equipamento) * 10)} m³)`);
       html += linha("Energia", r.ponta ? `Ligar às <b>${h(r.ponta.inicioSugerido)}</b>: ${n0(r.energiaKwh)} kWh · R$ ${n2(r.custoRs)} (na ponta: R$ ${n2(r.ponta.custoPiorRs)})` : `${n0(r.energiaKwh)} kWh · R$ ${n2(r.custoRs)}`);
       if (x.projecao?.deficitFimVoltaMm !== undefined) html += linha("Fim da volta", `déficit ≈ ${n1(x.projecao.deficitFimVoltaMm)} mm`);
+      if (r.limitadoPelaLaminaMax) html += linha("Plano", h(textoPlano(r)));
       const chuva = avisoChuva(x.deficit, previsao, data);
       if (chuva) html += linha("Chuva", `🌧 ${h(chuva)}`);
     } else if (x.decisao === "IRRIGAR") html += linha("Ajuste", "cadastre o equipamento para ter percentímetro, tempo e custo");

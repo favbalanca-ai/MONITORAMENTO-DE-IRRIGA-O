@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-38';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-39';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -717,7 +717,7 @@ function faixaDias(p) {
   const hojeIso = DADOS && DADOS.resumo ? DADOS.resumo.dia : '';
   const rot = (iso) => '<small>' + esc(diaSemana(iso)) + ' ' + esc(String(Number(iso.slice(8, 10)))) + '</small>';
   const tiles = [];
-  if (p.decisao === 'IRRIGAR') tiles.push('<div class="dia irriga hoje" title="Hoje: irrigar">' + rot(hojeIso) + '<b>💧 ' + br(p.rec ? p.rec.laminaBrutaMm : p.deficit, 0) + '</b><em>' + (p.rec ? br(p.rec.percentimetroPct, 0) + '% · ' + horas(p.rec.tempoVoltaH) : 'irrigar') + '</em></div>');
+  if (p.decisao === 'IRRIGAR') tiles.push('<div class="dia irriga hoje" title="Hoje: irrigar">' + rot(hojeIso) + '<b>💧 ' + br(p.rec ? p.rec.laminaBrutaMm : p.deficit, 0) + '</b><em>' + (p.rec ? br(p.rec.percentimetroPct, 0) + '% · ' + (p.rec.voltas > 1 ? p.rec.voltas + ' voltas' : horas(p.rec.tempoVoltaH)) : 'irrigar') + '</em></div>');
   else if (p.decisao === 'SEM DADOS') tiles.push('<div class="dia sem hoje" title="Hoje: sem dados">' + rot(hojeIso) + '<b>?</b><em>sem dados</em></div>');
   else tiles.push('<div class="dia ok hoje" title="Hoje: não irriga">' + rot(hojeIso) + '<b>✓</b><em>' + br(p.deficit, 0) + ' mm</em></div>');
   pj.dias.slice(0, 4).forEach((d) => {
@@ -743,6 +743,18 @@ function fraseFaixa(p, pj) {
   else t = 'Com a chuva de ' + esc(diaSemana(chuva.data)) + ', não irriga nos próximos ' + pj.horizonte + ' dias.' + (sem ? ' Sem ela, irriga ' + dia(sem) + '.' : '');
   return '<p class="faixa-frase">' + t + '</p>';
 }
+/** Plano de reposição quando o déficit não cabe numa volta: N voltas iguais rodando direto, capacidade diária e dias pra zerar. */
+function blocoPlano(r) {
+  if (!r || !(r.voltas > 1) && r.diasParaRepor !== null) return '';
+  if (!r.voltas) return '';
+  const venc = r.saldoDiaMm == null ? '' : r.diasParaRepor == null
+    ? '<li class="ruim">' + ico('alerta') + ' O pivô aplica <b>' + br(r.capacidadeDiaLiquidaMm, 1) + ' mm/dia</b> líquidos e a cultura consome mais: rodando direto ele só acompanha, o déficit não baixa. Veja se vale a pena chuva/replantio ou aceitar o estresse.</li>'
+    : '<li>Aplica <b>' + br(r.capacidadeDiaLiquidaMm, 1) + ' mm/dia</b> líquidos; sobra <b>' + br(r.saldoDiaMm, 1) + ' mm/dia</b> sobre o consumo → déficit zera em <b>≈ ' + Math.ceil(r.diasParaRepor) + ' dias</b> rodando direto.</li>';
+  if (!(r.voltas > 1)) return venc ? '<ul class="plano">' + venc + '</ul>' : '';
+  return '<div class="plano-card"><b>📋 Plano: ' + r.voltas + ' voltas de ' + br(r.laminaBrutaMm, 1) + ' mm a ' + br(r.percentimetroPct, 0) + '%</b>, uma atrás da outra (' + horas(r.tempoVoltaH) + ' cada)' +
+    '<ul class="plano"><li>Rodando direto: <b>' + br(r.tempoTotalH / 24, 1) + ' dias</b> · ' + br(r.energiaTotalKwh, 0) + ' kWh · <b>R$ ' + br(r.custoTotalRs, 0) + '</b> no total.</li>' + venc + '</ul>' +
+    '<small class="muted">O percentímetro não muda quanto o pivô aplica por dia, só a lâmina de cada passada. Cada volta vale uma irrigação lançada.</small></div>';
+}
 function cardPivo(p) {
   if (!p.decisao) {
     const talhao = p.semBalanco || /^t/i.test(String(p.tipo || ''));
@@ -761,7 +773,8 @@ function cardPivo(p) {
       ? '<div class="kpis"><div><small>Percentímetro</small><b>' + br(p.rec.percentimetroPct, 0) + '%</b></div><div><small>Volta</small><b>' + horas(p.rec.tempoVoltaH) + '</b></div>' +
         '<div><small>Lâmina bruta</small><b>' + br(p.rec.laminaBrutaMm, 1) + '</b><em>mm</em></div><div><small>' + (p.rec.ponta ? 'Ligar às ' + esc(p.rec.ponta.inicioSugerido) : 'Energia') + '</small><b>R$ ' + br(p.rec.custoRs, 0) + '</b><em>' + br(p.rec.energiaKwh, 0) + ' kWh' +
         (p.rec.ponta ? ' · na ponta R$ ' + br(p.rec.ponta.custoPiorRs, 0) : '') + '</em></div></div>' +
-        (pj && pj.deficitFimVoltaMm != null ? '<p class="muted" style="margin-top:6px">Ao fim da volta o déficit chega a ≈ <b>' + br(pj.deficitFimVoltaMm, 1) + ' mm</b>' + (p.rec.limitado ? ' · uma volta não repõe tudo' : '') + '.</p>' : '')
+        (pj && pj.deficitFimVoltaMm != null ? '<p class="muted" style="margin-top:6px">Ao fim da volta o déficit chega a ≈ <b>' + br(pj.deficitFimVoltaMm, 1) + ' mm</b>' + (p.rec.limitado && !p.rec.voltas ? ' · uma volta não repõe tudo' : '') + '.</p>' : '') +
+        blocoPlano(p.rec)
       : '<p class="muted" style="margin-top:8px">Cadastre o equipamento do pivô para ver percentímetro, tempo e custo.</p>';
   } else if (pj && pj.dias && pj.dias.length) {
     principal = '<p class="prox">' + ico('calendario') + ' ' + (pj.proximaIrrigacao ? 'Próxima irrigação prevista: <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' dia' + (pj.emDias === 1 ? '' : 's') + ', sem chuva)' : 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias (sem chuva)') + '</p>';
@@ -773,7 +786,7 @@ function cardPivo(p) {
   const avisos = (p.avisoChuva ? '<ul class="alertas"><li>' + ico('chuva') + ' ' + esc(p.avisoChuva) + '</li></ul>' : '') +
     (naFrente.length ? '<ul class="alertas">' + naFrente.map((a) => '<li>' + ico('alerta') + ' ' + esc(a) + '</li>').join('') + '</ul>' : '');
   const linha = p.decisao === 'IRRIGAR'
-    ? (p.rec ? 'Percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> · volta <b>' + horas(p.rec.tempoVoltaH) + '</b> · ' + br(p.rec.laminaBrutaMm, 1) + ' mm · R$ ' + br(p.rec.custoRs, 0) + (p.rec.ponta ? ' · ligar às <b>' + esc(p.rec.ponta.inicioSugerido) + '</b>' : '') : 'Cadastre o equipamento pra ver percentímetro e custo')
+    ? (p.rec ? 'Percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> · volta <b>' + horas(p.rec.tempoVoltaH) + '</b> · ' + br(p.rec.laminaBrutaMm, 1) + ' mm' + (p.rec.voltas > 1 ? ' · <b>' + p.rec.voltas + ' voltas</b> · R$ ' + br(p.rec.custoTotalRs, 0) + ' no total' : ' · R$ ' + br(p.rec.custoRs, 0)) + (p.rec.ponta ? ' · ligar às <b>' + esc(p.rec.ponta.inicioSugerido) + '</b>' : '') : 'Cadastre o equipamento pra ver percentímetro e custo')
     : pj && pj.proximaIrrigacao ? 'Próxima irrigação prevista <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' d, sem chuva)' : pj && pj.dias && pj.dias.length ? 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias' : 'ETc ' + br(p.etc, 1) + ' mm · Kc ' + br(p.kc, 2);
   const cab = '<div class="row"><div><h2>' + esc(p.nome) + '</h2><div class="tags"><span class="tag">' + esc(p.cultura) + '</span><span class="tag">' + esc(p.estadio) + '</span><span class="tag">' + esc(p.das) + ' DAS' +
     (p.emergenciaDias ? ' · ' + esc(p.dae) + ' DAE' : '') + '</span>' + (fim ? '<span class="tag tag-erro">ciclo encerrado</span>' : '') + (p.fonte ? '<span class="tag">' + ico('agua') + ' ' + esc(p.fonte) + '</span>' : '') + '</div></div>' +
@@ -1884,7 +1897,7 @@ const GRUPOS = [
   ['Solo e raiz', ['textura', 'densidade', 'cc', 'pmp', 'umidadeInicialPct', 'raizIniCm', 'raizMaxCm', 'diasRaiz', 'fatorFixo', 'sensorSolo']],
   ['Decisão', ['laminaMinimaMm', 'tensaoIrrigarKpa']],
   ['Localização (mapa)', ['latitude', 'longitude', 'contorno']],
-  ['Equipamento', ['fonte', 'raioM', 'anguloGraus', 'vazaoM3h', 'tempoVolta100H', 'percentimetroMinPct', 'eficienciaPct', 'potenciaKw', 'tarifaRsKwh', 'tarifaPontaRsKwh'], ['velocidadeUltimaTorreMMin', 'lamina100Mm']],
+  ['Equipamento', ['fonte', 'raioM', 'anguloGraus', 'vazaoM3h', 'tempoVolta100H', 'percentimetroMinPct', 'eficienciaPct', 'potenciaKw', 'tarifaRsKwh', 'tarifaPontaRsKwh'], ['velocidadeUltimaTorreMMin', 'lamina100Mm', 'voltaMaxH']],
 ];
 const simNao = (v) => v === true || /^(SIM|S|TRUE|1|X)$/i.test(String(v).trim());
 V.pivos = function (arg) {
@@ -2005,6 +2018,7 @@ function campoPivo(k, rot, v, so) {
   if (k === 'nome') return '<div><label for="' + id + '">' + esc(rot) + '</label><input id="' + id + '" name="' + k + '" value="' + esc(v) + '" required' + dis + '></div>';
   if (k === 'tempoVolta100H') rot = 'Tempo da volta a 100% (h)';
   if (k === 'lamina100Mm') rot = 'Lâmina bruta a 100% (mm, da placa)';
+  if (k === 'voltaMaxH') rot = 'Volta máxima que vale programar (h, vazio = 36)';
   if (k === 'fazenda') { const fs = fazendas(); if (fs.length < 2) return '<input type="hidden" id="' + id + '" name="' + k + '" value="' + esc(v || (fs[0] ? fs[0].nome : '')) + '">';
     return '<div><label for="' + id + '">Fazenda</label><select id="' + id + '" name="' + k + '"' + dis + '>' + fs.map((f) => '<option' + (f.nome === v ? ' selected' : '') + '>' + esc(f.nome) + '</option>').join('') + '</select></div>'; }
   if (k === 'tipo') return '<div><label for="' + id + '">Tipo</label><select id="' + id + '" name="' + k + '"' + dis + '><option value="pivô"' + (/^t/i.test(String(v)) ? '' : ' selected') + '>Pivô (balanço e irrigação)</option><option value="talhão"' + (/^t/i.test(String(v)) ? ' selected' : '') + '>Talhão (sem pivô — relatório do ciclo)</option></select></div>';

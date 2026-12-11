@@ -73,6 +73,7 @@ Tmax, Tmin, Tmed (média das leituras), UR média, vento médio, radiação (MJ/
 déficit_0  = déficit(umidade inicial)
 déficit_d  = max(0, déficit_{d-1} + ETc_d − chuva_d − irrigação_d)
 se houve medição de umidade no dia d: déficit_d = déficit(θ medida)   (ajuste)
+déficit_d ≤ CAD_d sempre: o solo não seca além do ponto de murcha; o que passou é consumo que a planta não fez (alerta "ponto de murcha")
 decisão    = SEM DADOS se leituras < 100; IRRIGAR se déficit_d ≥ lâmina mínima; senão NÃO IRRIGAR
 ```
 Alertas: déficit ≥ AFD (risco de estresse); camada profunda ≥ CC (percolação) ou muito seca; última medição há mais de 15 dias; tensiômetro com tensão ≤ −70 kPa (verão do Cerrado; −300 kPa no inverno); lâmina mínima abaixo do que o pivô aplica a 100%.
@@ -82,9 +83,15 @@ Alertas: déficit ≥ AFD (risco de estresse); camada profunda ≥ CC (percolaç
 - tempo da volta a 100% (h) = (ângulo/360)·2π·R / (velocidade da última torre em m/min · 60)
 - lâmina a 100% (mm) = vazão (m³/h) · t100 / (área · 10)
 - lâmina máxima = lâmina100 / (percentímetro mínimo/100)
-- Lâmina bruta recomendada = min(lâmina máxima, max(lâmina100, déficit / (eficiência/100)))
+- lâmina necessária (bruta) = déficit / (eficiência/100)
+- lâmina por volta (máx.) = min(lâmina máxima, max(lâmina100, lâmina100 · volta máxima (h) / t100)) — volta máxima
+  por pivô, padrão 36 h
+- voltas = ⌈necessária / lâmina por volta⌉ ; lâmina bruta de cada volta = max(lâmina100, necessária / voltas)
 - Percentímetro (%) = lâmina100 / lâmina bruta · 100 ; tempo da volta = t100 / (percentímetro/100)
-- Energia (kWh) = potência (kW) · tempo da volta ; custo = kWh · tarifa (R$/kWh)
+- Energia (kWh) = potência (kW) · tempo da volta ; custo = kWh · tarifa (R$/kWh) ; total = × voltas
+- Capacidade diária (mm brutos/dia) = lâmina100 / t100 · 24 (não depende do percentímetro); líquida = × eficiência.
+  Com o consumo do dia: sobra = capacidade líquida − ETc; dias para zerar o déficit = déficit / sobra (sobra ≤ 0:
+  o pivô só acompanha o consumo, o déficit não baixa).
 
 ## 6. Cadastro por pivô (modelo de dados)
 nome · cultura · data de plantio · ciclo (dias) · umidade inicial (%) · umidade da camada profunda (%) · capacidade de campo (%) · ponto de murcha (%) · raiz no plantio / máxima (cm) · dias até a raiz máxima · fator de depleção (variável ou fixo) · plantio direto sobre palhada · fabricante e modelo · nº de torres · raio (m) · ângulo (°) · vazão (m³/h) · pressão (bar) · velocidade da última torre a 100% (m/min) · percentímetro mínimo (%) · eficiência (%) · potência (kW) · tarifa (R$/kWh) · lâmina mínima (mm) · horário de ponta · sensor e profundidades · tensão para irrigar (kPa).

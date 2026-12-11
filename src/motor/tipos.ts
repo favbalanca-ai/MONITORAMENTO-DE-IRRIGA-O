@@ -127,6 +127,8 @@ export interface Equipamento {
   tarifaRsKwh: number;
   /** Tarifa no horário de ponta (R$/kWh). Vazio = tarifa única. */
   tarifaPontaRsKwh?: number | null;
+  /** Volta mais longa que vale a pena programar (h). Déficit maior vira um plano de várias voltas. Vazio = 36 h. */
+  voltaMaxH?: number | null;
 }
 
 export interface Pivo {

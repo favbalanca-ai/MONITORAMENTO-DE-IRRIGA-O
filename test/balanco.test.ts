@@ -105,6 +105,18 @@ test("projeção: com a ET₀ prevista diz quando o déficit passa da lâmina m�
   assert.ok(hoje.projecao!.deficitFimVoltaMm! > hoje.deficit);
 });
 
+test("o déficit para na CAD (ponto de murcha) e avisa; a projeção também", () => {
+  // sem chuva nem irrigação e lâmina mínima enorme: o déficit sobe até bater na CAD e fica lá
+  const dias = DIAS_PIVO2.map((d) => ({ ...d, chuva: 0 }));
+  const r = simularBalanco({ ...base, pivo: { ...PIVO2_EXEMPLO, umidadeInicialPct: PIVO2_EXEMPLO.solo.pmp, laminaMinimaMm: 999 }, dias, irrigacoes: [] });
+  const u = r[r.length - 1]!;
+  assert.ok(u.deficit <= u.cadMm + 1e-9, `${u.deficit} > CAD ${u.cadMm}`);
+  assert.ok(u.alertas.some((a) => /ponto de murcha/.test(a)), u.alertas.join(" | "));
+  const prev = ["09", "10", "11"].map((d) => ({ data: "2026-02-" + d, chuvaMm: 0, probPct: 0, tmin: 18, tmax: 30, et0Mm: 9 }));
+  const pj = simularBalanco({ ...base, pivo: { ...PIVO2_EXEMPLO, umidadeInicialPct: PIVO2_EXEMPLO.solo.pmp, laminaMinimaMm: 999 }, dias, irrigacoes: [], previsao: prev }).at(-1)!.projecao!;
+  assert.ok(pj.dias.every((d) => d.deficit <= u.cadMm + 1e-9 && d.deficitComChuva <= u.cadMm + 1e-9));
+});
+
 test("projeção com chuva: desconta a chuva prevista com chance ≥ 50%, assume a irrigação pedida e aponta o próximo dia", () => {
   const prev = (data: string, chuva: number, prob: number) => ({ data, chuvaMm: chuva, probPct: prob, tmin: 18, tmax: 30, et0Mm: 5 });
   // 10/02 chove 15 mm com 80% (conta); 11/02 chove 1 mm com 90% (abaixo da chuva mínima: não conta); 12/02 20 mm com 30% (chance baixa: não conta)

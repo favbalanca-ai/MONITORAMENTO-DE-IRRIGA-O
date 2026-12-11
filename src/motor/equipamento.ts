@@ -35,15 +35,31 @@ export function vazaoM3h(eq: Equipamento): number {
   return c.t100h > 0 ? (c.lamina100Mm * c.areaHa * 10) / c.t100h : 0;
 }
 
+/** Volta mais longa que vale a pena programar quando o pivô não tem a sua (h). */
+export const VOLTA_MAX_PADRAO_H = 36;
+
 export interface Recomendacao extends Capacidade {
+  /** Lâmina bruta, percentímetro e duração de UMA volta (a primeira, quando há várias). */
   laminaBrutaMm: number;
   percentimetroPct: number;
   tempoVoltaH: number;
+  /** Energia e custo de uma volta (ligando na hora sugerida). */
   energiaKwh: number;
-  /** Custo ligando na hora sugerida (R$). */
   custoRs: number;
-  /** O déficit pede mais do que uma volta no percentímetro mínimo entrega. */
+  /** O déficit pede mais do que uma volta (no tempo máximo ou no percentímetro mínimo) entrega: vale o plano abaixo. */
   limitadoPelaLaminaMax: boolean;
+  /** Plano: quantas voltas iguais repõem o déficit, rodando direto, e quanto custam todas. */
+  voltas: number;
+  tempoTotalH: number;
+  energiaTotalKwh: number;
+  custoTotalRs: number;
+  /** Quanto o pivô consegue aplicar por dia rodando direto, qualquer percentímetro (mm brutos e líquidos). */
+  capacidadeDiaMm: number;
+  capacidadeDiaLiquidaMm: number;
+  /** Com o consumo do dia (`etcMm`): quanto o solo ganha por dia rodando direto; null sem consumo informado. */
+  saldoDiaMm: number | null;
+  /** Dias rodando direto até zerar o déficit; null quando o pivô não vence o consumo (só acompanha). */
+  diasParaRepor: number | null;
   /** Só com tarifa de ponta cadastrada. */
   ponta?: {
     /** Hora de ligar (hh:mm) para pegar o mínimo de ponta: logo depois que ela acaba. */
@@ -82,14 +98,28 @@ export function laminaDoPercentimetro(eq: Equipamento, pct: number): { brutaMm: 
   return { brutaMm, liquidaMm: brutaMm * (eq.eficienciaPct / 100) };
 }
 
-/** Ajuste do pivô para repor o déficit líquido (mm) em uma volta. */
-export function recomendar(eq: Equipamento, deficitMm: number, ponta: Ponta = PONTA_PADRAO): Recomendacao {
+/**
+ * Ajuste do pivô para repor o déficit líquido (mm). Cabe numa volta? Vai numa volta. Não cabe (a volta passaria
+ * de `voltaMaxH` ou do percentímetro mínimo)? Vira um plano de N voltas iguais, uma atrás da outra, com a lâmina
+ * que cabe em cada uma. O percentímetro não muda quanto o pivô aplica por dia (lâmina a 100 % ÷ tempo a 100 %):
+ * por isso o plano também diz a capacidade diária e, com o consumo do dia, em quantos dias rodando direto o
+ * déficit zera — ou avisa que o pivô só acompanha o consumo.
+ */
+export function recomendar(eq: Equipamento, deficitMm: number, ponta: Ponta = PONTA_PADRAO, etcMm?: number | null): Recomendacao {
   const cap = capacidade(eq);
-  const necessaria = deficitMm / (eq.eficienciaPct / 100);
-  const laminaBrutaMm = Math.min(cap.laminaMaxMm, Math.max(cap.lamina100Mm, necessaria));
+  const ef = eq.eficienciaPct / 100;
+  const necessaria = deficitMm / ef;
+  const voltaMaxH = eq.voltaMaxH != null && eq.voltaMaxH > 0 ? eq.voltaMaxH : VOLTA_MAX_PADRAO_H;
+  // maior lâmina que uma volta pode ter: limitada pelo percentímetro mínimo e pelo tempo máximo da volta
+  const laminaVoltaMaxMm = Math.min(cap.laminaMaxMm, Math.max(cap.lamina100Mm, (cap.lamina100Mm * voltaMaxH) / cap.t100h));
+  const voltas = Math.max(1, Math.ceil(necessaria / laminaVoltaMaxMm - 1e-9));
+  const laminaBrutaMm = Math.min(laminaVoltaMaxMm, Math.max(cap.lamina100Mm, necessaria / voltas));
   const percentimetroPct = (cap.lamina100Mm / laminaBrutaMm) * 100;
   const tempoVoltaH = cap.t100h / (percentimetroPct / 100);
   const energiaKwh = eq.potenciaKw * tempoVoltaH;
+  const capacidadeDiaMm = (cap.lamina100Mm / cap.t100h) * 24;
+  const capacidadeDiaLiquidaMm = capacidadeDiaMm * ef;
+  const saldoDiaMm = etcMm != null && Number.isFinite(etcMm) ? capacidadeDiaLiquidaMm - etcMm : null;
   const r: Recomendacao = {
     ...cap,
     laminaBrutaMm,
@@ -97,7 +127,15 @@ export function recomendar(eq: Equipamento, deficitMm: number, ponta: Ponta = PO
     tempoVoltaH,
     energiaKwh,
     custoRs: energiaKwh * eq.tarifaRsKwh,
-    limitadoPelaLaminaMax: necessaria > cap.laminaMaxMm,
+    limitadoPelaLaminaMax: voltas > 1,
+    voltas,
+    tempoTotalH: tempoVoltaH * voltas,
+    energiaTotalKwh: energiaKwh * voltas,
+    custoTotalRs: energiaKwh * voltas * eq.tarifaRsKwh,
+    capacidadeDiaMm,
+    capacidadeDiaLiquidaMm,
+    saldoDiaMm,
+    diasParaRepor: saldoDiaMm === null ? (deficitMm > 0 ? deficitMm / capacidadeDiaLiquidaMm : 0) : saldoDiaMm > 0.05 ? deficitMm / saldoDiaMm : null,
   };
   const tarifaPonta = eq.tarifaPontaRsKwh;
   if (tarifaPonta != null && tarifaPonta > 0) {
@@ -106,6 +144,7 @@ export function recomendar(eq: Equipamento, deficitMm: number, ponta: Ponta = PO
       return eq.potenciaKw * ((tempoVoltaH - hp) * eq.tarifaRsKwh + hp * tarifaPonta);
     };
     r.custoRs = custo(ponta.fimH);
+    r.custoTotalRs = r.custoRs * voltas;
     r.ponta = { inicioSugerido: hhmm(ponta.fimH), horasNaPonta: horasNaPonta(ponta.fimH, tempoVoltaH, ponta), custoPiorRs: custo(ponta.inicioH) };
   }
   return r;

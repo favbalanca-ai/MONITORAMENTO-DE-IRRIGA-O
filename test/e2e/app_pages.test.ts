@@ -141,6 +141,9 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   assert.match(card, /Soja\s+R3\s+75 DAS/);
   assert.match(card, /Déficit 2\d,\d mm/);
   assert.match(card, /PERCENTÍMETRO\s+\d+%/i);
+  // 27,6 mm de déficit = 32,4 brutos: não cabe numa volta de 36 h → plano de 3 voltas, e o pivô vence o consumo
+  assert.match(card, /Plano: 3 voltas de 10,8 mm a 51%/);
+  assert.match(card, /déficit zera em ≈ \d+ dias rodando direto/);
   assert.match(await page.locator(".resumo").innerText(), /1 pivô pra irrigar/);
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /PDF/ }).click()]);
   assert.equal(pdf.suggestedFilename(), "2026-02-08.pdf");

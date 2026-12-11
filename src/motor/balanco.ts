@@ -148,11 +148,14 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
     const chuva = chuvaEfetiva(dia.chuva, chuvaMinimaMm);
 
     const inicial = anterior ?? deficitDaUmidade(solo, pivo.umidadeInicialPct, raizCm);
-    let deficit = Math.max(0, inicial + etc - chuva - irrigacao);
+    // o solo não seca além do ponto de murcha: o déficit para na CAD (o que a planta deixou de consumir virou estresse)
+    const semTeto = inicial + etc - chuva - irrigacao;
+    let deficit = Math.min(cadMm, Math.max(0, semTeto));
+    const noTeto = semTeto > cadMm;
 
     const ajuste = ajustePorDia.get(dia.data);
     if (ajuste) {
-      deficit = deficitDaUmidade(solo, ajuste.umidadeRaizPct, raizCm);
+      deficit = Math.min(cadMm, deficitDaUmidade(solo, ajuste.umidadeRaizPct, raizCm));
       ultimaMedicao = dia.data;
     }
     anterior = deficit;
@@ -168,7 +171,8 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
     if (et0Externa === null && dia.rad < RAD_SUSPEITA_MJ) alertas.push(`Radiação de ${dia.rad.toFixed(2)} MJ/m² — suspeita de falha do sensor.`);
     if (et0Externa === null && divergenciaHargreaves(et0, hs) > LIMITE_DIVERGENCIA_HS)
       alertas.push(`ET₀ Penman-Monteith (${et0.toFixed(2)}) diverge mais de 35% da Hargreaves (${hs.toFixed(2)}).`);
-    if (deficit >= afdMm) alertas.push(`Déficit de ${deficit.toFixed(1)} mm passou da AFD (${afdMm.toFixed(1)} mm): risco de estresse.`);
+    if (noTeto && !ajuste) alertas.push(`Solo no ponto de murcha: o déficit parou na CAD (${cadMm.toFixed(1)} mm); a planta já deixou de consumir.`);
+    else if (deficit >= afdMm) alertas.push(`Déficit de ${deficit.toFixed(1)} mm passou da AFD (${afdMm.toFixed(1)} mm): risco de estresse.`);
     if (ajuste?.umidadeProfundaPct !== undefined) {
       const limiteSeco = solo.cc - f * (solo.cc - solo.pmp);
       if (ajuste.umidadeProfundaPct >= solo.cc) alertas.push("Camada profunda na capacidade de campo: risco de percolação.");
@@ -185,14 +189,16 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
 
     let recomendacao: Recomendacao | undefined;
     if (pivo.equipamento) {
-      recomendacao = recomendar(pivo.equipamento, deficit, ponta);
+      recomendacao = recomendar(pivo.equipamento, deficit, ponta, etc);
       if (pivo.laminaMinimaMm < recomendacao.lamina100Mm * (pivo.equipamento.eficienciaPct / 100))
         alertas.push(
           `Lâmina mínima (${pivo.laminaMinimaMm} mm) é menor do que o pivô aplica a 100% ` +
             `(${recomendacao.lamina100Mm.toFixed(1)} mm brutos).`,
         );
       if (decisao === "IRRIGAR" && recomendacao.limitadoPelaLaminaMax)
-        alertas.push("Déficit maior do que uma volta no percentímetro mínimo repõe.");
+        alertas.push(`Déficit maior do que uma volta repõe: plano de ${recomendacao.voltas} voltas de ${recomendacao.laminaBrutaMm.toFixed(1)} mm.`);
+      if (decisao === "IRRIGAR" && recomendacao.diasParaRepor === null)
+        alertas.push(`O pivô aplica ${recomendacao.capacidadeDiaLiquidaMm.toFixed(1)} mm/dia líquidos e a cultura consome ${etc.toFixed(1)}: rodando direto ele só acompanha, o déficit não baixa.`);
     }
 
     linhas.push({
@@ -220,13 +226,13 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
 
   const ultima = linhas[linhas.length - 1];
   if (ultima && previsao.length) {
-    ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo! } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta) : undefined, chuvaMinimaMm);
+    ultima.projecao = projetar(pivo, ultima, previsao, usaGrausDia ? { acumulado: gdAcum, ciclo: pivo.grausDiaCiclo! } : null, ultima.decisao === "IRRIGAR" ? recomendarSeHouver(pivo, ultima.deficit, ponta, ultima.etc) : undefined, chuvaMinimaMm);
   }
   return linhas;
 }
 
-function recomendarSeHouver(pivo: Pivo, deficit: number, ponta: Ponta): Recomendacao | undefined {
-  return pivo.equipamento ? recomendar(pivo.equipamento, deficit, ponta) : undefined;
+function recomendarSeHouver(pivo: Pivo, deficit: number, ponta: Ponta, etc?: number): Recomendacao | undefined {
+  return pivo.equipamento ? recomendar(pivo.equipamento, deficit, ponta, etc) : undefined;
 }
 
 /**
@@ -257,11 +263,11 @@ export function projetar(pivo: Pivo, hoje: LinhaBalanco, previsao: DiaPrevisao[]
     }
     const { kc } = kcDoDia(cultura, d, pivo.plantioDiretoPalhada, fracao);
     const et0 = p.et0Mm as number;
-    deficit = Math.max(0, deficit + et0 * kc);
+    deficit = Math.min(hoje.cadMm, Math.max(0, deficit + et0 * kc));
     if (proxima === null && deficit >= pivo.laminaMinimaMm) proxima = p.data;
     const chuvaMm = p.chuvaMm ?? 0;
     const conta = (p.probPct === null || p.probPct >= PROB_CHUVA_CONTA) ? chuvaEfetiva(chuvaMm, chuvaMinimaMm) : 0;
-    comChuva = Math.max(0, comChuva + et0 * kc - conta);
+    comChuva = Math.min(hoje.cadMm, Math.max(0, comChuva + et0 * kc - conta));
     let acao: DiaProjetado["acao"] = conta > 0 ? "chuva" : "ok";
     let irrigarMm: number | null = null;
     if (comChuva >= pivo.laminaMinimaMm) {
@@ -274,6 +280,6 @@ export function projetar(pivo: Pivo, hoje: LinhaBalanco, previsao: DiaPrevisao[]
   }
   const emDias = proxima === null ? null : das(proxima, hoje.data);
   const primeiro = dias[0];
-  const deficitFimVoltaMm = rec && primeiro ? r1(hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24) : undefined;
+  const deficitFimVoltaMm = rec && primeiro ? r1(Math.min(hoje.cadMm, hoje.deficit + (primeiro.et0 * primeiro.kc * rec.tempoVoltaH) / 24)) : undefined;
   return { proximaIrrigacao: proxima, emDias, deficitFimVoltaMm, dias, horizonte: dias.length, proximaComChuva: proximaCC, emDiasComChuva: proximaCC === null ? null : das(proximaCC, hoje.data) };
 }
