@@ -133,6 +133,8 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   assert.doesNotMatch(fechado, /PERCENTÍMETRO\s+\d+%/);
   // no cabeçalho: ciclo (dia/total), água no solo em % com a faixa, e a faixa de 5 dias (hoje 💧 + 4 dias projetados)
   assert.match(fechado, /Ciclo\s+75\/120 · faltam 45 d/);
+  // o selo IRRIGAR e a barra d'água já dizem que o déficit passou da AFD: nem contador "1 alerta" nem caixa amarela repetindo
+  assert.doesNotMatch(fechado, /\d alertas?/);
   assert.match(fechado, /\d+%\s+(déficit|irrigar|adequado|saturado)\s+Déficit 2\d,\d mm · AFD/);
   assert.equal(await page.locator(".card.pivo").first().locator(".faixa-dias").count(), 0, "sem previsão ainda, sem faixa de dias");
   await abrirCards(page);
@@ -144,6 +146,9 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   // 27,6 mm de déficit = 32,4 brutos: não cabe numa volta de 36 h → plano de 3 voltas, e o pivô vence o consumo
   assert.match(card, /Plano: 3 voltas de 10,8 mm a 51%/);
   assert.match(card, /déficit zera em ≈ \d+ dias rodando direto/);
+  assert.doesNotMatch(card, /passou da AFD/);
+  assert.doesNotMatch(card, /Déficit maior do que uma volta repõe/);
+  assert.equal(await page.locator(".card.pivo").first().locator(".alertas:not(.det .alertas)").count(), 0, "sem caixa amarela na frente repetindo o que o cartão já mostra");
   assert.match(await page.locator(".resumo").innerText(), /1 pivô pra irrigar/);
   // a última leitura da planilha de teste é de 2026: pro relógio de hoje a estação está parada há meses → aviso vermelho no cartão de cima
   assert.match(await page.locator(".resumo .alertas li.grave").innerText(), /Estação parada: sem leitura há \d+ dias \(última 08\/02 13:30\)\. O cálculo das 18h sai estimado/);

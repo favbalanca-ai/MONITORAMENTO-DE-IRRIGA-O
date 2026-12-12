@@ -115,6 +115,24 @@ test("relatório das 18h ganha a linha da previsão e o aviso no pivô que vai i
   assert.match(montarMensagem("2026-02-08", { ...clima, ultimaLeitura: null }, []).texto, /Estação parada: nenhuma leitura gravada/);
 });
 
+test("relatório não repete o que já disse: AFD e plano de voltas saem dos alertas do pivô", async () => {
+  const { alertasSemRepetir } = await import("../src/job/mensagem.ts");
+  const alertas = [
+    "Só 90 leituras na janela (mínimo 100).",
+    "Déficit de 27,6 mm passou da AFD (42,0 mm): risco de estresse.",
+    "Déficit maior do que uma volta repõe: plano de 3 voltas de 10,8 mm.",
+    "O pivô aplica 4,9 mm/dia líquidos e a cultura consome 5,2: rodando direto ele só acompanha, o déficit não baixa.",
+    "Tensiômetro em 60 kPa (limite 50 kPa): irrigar.",
+  ];
+  const rec = { limitadoPelaLaminaMax: true } as never;
+  // IRRIGAR com plano: só o tensiômetro sobra (a linha 🚿 já traz o % da AFD e a 📋 Plano as voltas e a capacidade)
+  assert.deepEqual(alertasSemRepetir({ alertas, decisao: "IRRIGAR", recomendacao: rec }), [alertas[4]]);
+  // IRRIGAR sem plano (uma volta repõe): a capacidade do pivô continua valendo aviso
+  assert.deepEqual(alertasSemRepetir({ alertas: [alertas[1]!, alertas[3]!, alertas[4]!], decisao: "IRRIGAR", recomendacao: { limitadoPelaLaminaMax: false } as never }), [alertas[3], alertas[4]]);
+  // sem irrigar (ex.: dia recalculado com ajuste), o aviso da AFD fica
+  assert.deepEqual(alertasSemRepetir({ alertas: [alertas[0]!, alertas[1]!], decisao: "NÃO IRRIGAR" }), [alertas[1]]);
+});
+
 test("pulverização: Delta T, semáforo por instante e janelas boas nas horas previstas", async () => {
   const { condicoesAplicacao, deltaT, aplicacaoPorHora, janelasBoas, lerOpenMeteoHoras, urlOpenMeteoHoras } = await import("../src/motor/previsao.ts");
   assert.ok(Math.abs(deltaT(27.4, 61) - 5.6) < 0.05);

@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-42';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-43';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -846,7 +846,11 @@ function cardPivo(p, ordem) {
   } else if (pj && pj.dias && pj.dias.length) {
     principal = '<p class="prox">' + ico('calendario') + ' ' + (pj.proximaIrrigacao ? 'Próxima irrigação prevista: <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' dia' + (pj.emDias === 1 ? '' : 's') + ', sem chuva)' : 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias (sem chuva)') + '</p>';
   }
-  const alertas = (p.alertas || []).filter((a) => a.indexOf('Só ') !== 0 && a.indexOf('Clima estimado') !== 0);
+  // o que o cartão já diz não vira alerta de novo: déficit acima da AFD (selo IRRIGAR + barra d'água) e, quando o bloco
+  // Plano aparece, as voltas e a capacidade do pivô; "Só N leituras"/"Clima estimado" ficam só no histórico
+  const comPlano = p.decisao === 'IRRIGAR' && p.rec && p.rec.voltas && (p.rec.voltas > 1 || p.rec.diasParaRepor === null);
+  const repetido = (a) => (p.decisao === 'IRRIGAR' && / passou da AFD /.test(a)) || (comPlano && (/^Déficit maior do que uma volta repõe/.test(a) || /só acompanha, o déficit não baixa/.test(a)));
+  const alertas = (p.alertas || []).filter((a) => a.indexOf('Só ') !== 0 && a.indexOf('Clima estimado') !== 0 && !repetido(a));
   // na frente só o que muda a decisão de hoje; o resto vai para "Detalhes"
   const naFrente = alertas.filter((a) => /AFD|Tensiômetro|Ciclo da cultura|Lâmina mínima|percolação/.test(a));
   const noDetalhe = alertas.filter((a) => naFrente.indexOf(a) < 0);

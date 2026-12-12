@@ -154,6 +154,18 @@ export function avisoEstacaoParada(data: DataISO, clima: Pick<ClimaRelatorio, "u
   return `Estação parada: sem leitura há ${ha} (última ${quando}). O clima deste dia saiu estimado — veja Wi‑Fi e energia da estação e o LOG.`;
 }
 
+/**
+ * Alertas do pivô que valem repetir no relatório: tira os de cobertura ("Só N leituras", "Clima estimado") e
+ * o que o próprio relatório já disse em outra linha — déficit acima da AFD quando a decisão é IRRIGAR
+ * (a linha 🚿 traz o % da AFD) e os avisos de voltas/capacidade quando a linha 📋 Plano aparece.
+ */
+export function alertasSemRepetir(x: Pick<LinhaBalanco, "alertas" | "decisao" | "recomendacao">): string[] {
+  const irrigar = x.decisao === "IRRIGAR", comPlano = irrigar && !!x.recomendacao?.limitadoPelaLaminaMax;
+  return x.alertas.filter((a) => !a.startsWith("Só ") && !a.startsWith("Clima estimado") &&
+    !(irrigar && / passou da AFD /.test(a)) &&
+    !(comPlano && (/^Déficit maior do que uma volta repõe/.test(a) || /só acompanha, o déficit não baixa/.test(a))));
+}
+
 export function montarMensagem(
   data: DataISO,
   clima: ClimaRelatorio,
@@ -242,7 +254,7 @@ export function montarMensagem(
       l.push(`   Déficit (mm) nos últimos dias: ${it.historico.map((h) => `${br(h.data)} ${n0(h.deficit)}`).join(" · ")}`);
     }
     if (it.ciclo) l.push(`   ${linhaCiclo(it.ciclo)}`);
-    for (const a of x.alertas.filter((a) => !a.startsWith("Só ") && !a.startsWith("Clima estimado"))) l.push(`   ⚠️ ${a}`);
+    for (const a of alertasSemRepetir(x)) l.push(`   ⚠️ ${a}`);
     if (it.diasIncertos) l.push(`   ℹ️ ${it.diasIncertos} dia(s) do balanço com clima estimado ou incompleto.`);
   }
   l.push("", "Legenda: 🔴 irrigar · 🟡 déficit chegando na lâmina mínima · 🟢 ok · ⚫ sem dados. Chuva prevista não entra no balanço: só avisa.");
@@ -325,7 +337,7 @@ export function montarMensagemHtml(
     if (it.historico && it.historico.length > 1) html += linha("Déficit (mm)", it.historico.map((d) => `${h(br(d.data))} <b>${n0(d.deficit)}</b>`).join(" · "));
     if (it.ciclo) html += linha("Ciclo", h(linhaCiclo(it.ciclo)).replace(/^Ciclo \d+ d: /, ""));
     html += `</table>`;
-    const alertas = x.alertas.filter((a) => !a.startsWith("Só ") && !a.startsWith("Clima estimado"));
+    const alertas = alertasSemRepetir(x);
     if (alertas.length) html += `<div style="margin-top:6px">${alertas.map((a) => `<div style="background:#fff2cc;color:#7a5200;border-radius:8px;padding:5px 9px;font-size:13px;margin-top:4px">⚠️ ${h(a)}</div>`).join("")}</div>`;
     if (it.diasIncertos) html += `<div style="color:#64757d;font-size:12px;margin-top:4px">ℹ️ ${it.diasIncertos} dia(s) do balanço com clima estimado ou incompleto.</div>`;
     html += `</div>`;
