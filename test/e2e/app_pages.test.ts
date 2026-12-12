@@ -352,8 +352,14 @@ test("histórico desenha gráfico e tabela", async () => {
   await configurarEEntrar(page, "jose", "4321");
   await page.getByRole("link", { name: /Histórico/ }).click();
   await page.locator("#grafico svg").waitFor();
-  // dois painéis (déficit em cima, entradas embaixo), linha do déficit, AFD, chuva/irrigação em colunas e rótulo do último dia
+  // modelo iCrop: um painel escuro com chuva/irrigação penduradas no topo e a água disponível embaixo; totais acumulados em cima
   assert.equal(await page.locator("#grafico .gfx-titulo").count(), 2);
+  assert.equal(await page.locator("#grafico .gfx-painel").count(), 1, "painel escuro");
+  assert.match(await page.locator("#grafico .acum").innerText(), /Valores acumulados · 20 dias[\s\S]*Consumo \(ETc\)\s+\d+\s*mm[\s\S]*ET₀\s+\d+\s*mm[\s\S]*Chuva\s+\d+\s*mm[\s\S]*Irrigação\s+\d+\s*mm[\s\S]*Dias em estresse\s+\d+/i);
+  // chuva pendurada no topo: a barra começa na borda de cima do painel
+  const topoChuva = await page.locator("#grafico .gfx-chuva").first().getAttribute("y");
+  const topoPainel = await page.locator("#grafico .gfx-painel").getAttribute("y");
+  assert.equal(Number(topoChuva), Number(topoPainel));
   assert.equal(await page.locator("#grafico .gfx-def").count(), 1);
   assert.equal(await page.locator("#grafico .gfx-afd").count(), 1);
   assert.equal(await page.locator("#grafico .gfx-cc").count(), 1, "linha da capacidade de campo");
@@ -362,7 +368,8 @@ test("histórico desenha gráfico e tabela", async () => {
   // água disponível = CAD − déficit: Pivô 2 com CAD 70 e déficit ~27 → ~43 mm
   assert.match((await page.locator("#grafico .gfx-rotulo").textContent())!, /4\d mm hoje \(déficit 2\d,\d\)/);
   assert.match((await page.locator("#grafico .gfx-rotulo-cc").textContent())!, /capacidade de campo \(CAD 70 mm\)/);
-  assert.equal(await page.locator(".gfx-legenda span").count(), 10);
+  assert.equal(await page.locator(".gfx-legenda span").count(), 9);
+  assert.match(await page.locator(".gfx-legenda").innerText(), /Umidade de segurança[\s\S]*Ponto de murcha \(PMP\)/);
   // crosshair + tooltip ao tocar no gráfico
   const hit = page.locator("#grafico .gfx-hit");
   const caixa = (await hit.boundingBox())!;
