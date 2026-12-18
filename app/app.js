@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-44';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-45';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -691,12 +691,14 @@ V.clima = function () {
   return (cardEstacao() || '<div class="card vazio">A estação ainda não mandou nenhuma leitura.</div>') +
     cardRosa24h() +
     (cardPrevisao(r.dia) || cardSemPrevisao()) +
+    cardBoletim(r.dia) +
     '<div id="card-inmet">' + cardInmet() + '</div>' +
     '<div class="card"><div class="row"><h2>Últimos 30 dias na estação</h2><span class="muted">toque pra ver o dia</span></div><div id="grafico-clima">' + (CLIMA ? graficoClima(CLIMA) : '<div class="esqueleto"><div class="sk sk-t"></div><div class="sk"></div><div class="sk sk-c"></div></div>') + '</div></div>';
 };
 let CLIMA_DE = '';   // fazenda + hora da última busca do histórico de 30 dias (reaproveitado por 10 min)
 V.clima_depois = async function () {
   if (V.hoje_depois) V.hoje_depois();
+  const arq = $('#bol-arquivo'); if (arq) arq.addEventListener('change', () => { if (arq.files && arq.files[0]) importarBoletim(arq.files[0]); arq.value = ''; });
   ligarHoverClima();   // gráfico já desenhado do cache
   const ps = pivosCadastro();
   if (!ps.length || !syncUrl()) return;
@@ -1185,6 +1187,252 @@ function cardSemPrevisao() {
 function botaoPrevisao() { return '<button type="button" class="btn btn-outline btn-sm" data-act="previsao">' + ico('refresh') + ' Atualizar</button>'; }
 
 /* ================= previsão buscada pelo celular ================= */
+/* BOLETIM-PDF-INICIO */
+/*
+ * Boletim de previsão (PDF da Rural Clima): cada cidade tem uma página com o gráfico de 45 dias
+ * (barras azuis = chuva em mm no eixo esquerdo 0–100; bolinhas laranja = Tmax e azul-claro = Tmin no eixo
+ * direito −5…45 °C). O PDF não traz tabela, então o app lê o desenho: acha as linhas de grade, as barras e as
+ * bolinhas pela cor e converte posição em valor. Tudo acontece no celular, com o pdf.js.
+ */
+const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const BOL_MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+const BOL_CORES = { chuva: [50, 144, 188], tmax: [253, 173, 90], tmin: [79, 201, 219] };
+let pdfjsP = null;
+function carregarPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfjsP) return pdfjsP;
+  pdfjsP = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = PDFJS_URL + 'pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_URL + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsP = null; rej(new Error('Não consegui baixar o leitor de PDF (sem internet?).')); };
+    document.head.appendChild(sc);
+  });
+  return pdfjsP;
+}
+/** m1 × m2 (como o pdf.js compõe a matriz ao aplicar `transform`). */
+function bolMatriz(m1, m2) {
+  return [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
+}
+function bolPonto(m, x, y) { return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+function bolCorIgual(a, b) { return !!a && Math.abs(a[0] - b[0]) <= 6 && Math.abs(a[1] - b[1]) <= 6 && Math.abs(a[2] - b[2]) <= 6; }
+/** Textos da página com a posição (coordenadas do PDF: origem embaixo à esquerda). */
+async function bolTextos(pagina) {
+  const tc = await pagina.getTextContent();
+  return tc.items.filter((t) => t.str && t.str.trim()).map((t) => ({ str: t.str.trim(), x: t.transform[4], y: t.transform[5] }));
+}
+/** Desenhos da página já na posição final: retângulos preenchidos, bolinhas (curvas preenchidas) e linhas retas. */
+async function bolDesenhos(pdfjs, pagina) {
+  const ol = await pagina.getOperatorList();
+  const OPS = pdfjs.OPS;
+  const pilha = []; let ctm = [1, 0, 0, 1, 0, 0], cor = null, caminho = null;
+  const ret = [], bolas = [], linhas = [];
+  const pintar = (preenche, traca) => {
+    if (!caminho) return;
+    if (preenche && caminho.rect && cor) ret.push({ x0: Math.min(caminho.rect[0], caminho.rect[2]), x1: Math.max(caminho.rect[0], caminho.rect[2]), y0: Math.min(caminho.rect[1], caminho.rect[3]), y1: Math.max(caminho.rect[1], caminho.rect[3]), cor });
+    else if (preenche && caminho.curvas >= 4 && cor && caminho.pts.length) {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      caminho.pts.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+      if (x1 - x0 < 12 && y1 - y0 < 12) bolas.push({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cor });
+    }
+    if (traca && caminho.curvas === 0 && caminho.pts.length === 2) linhas.push({ x0: caminho.pts[0][0], y0: caminho.pts[0][1], x1: caminho.pts[1][0], y1: caminho.pts[1][1] });
+    caminho = null;
+  };
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const f = ol.fnArray[i], a = ol.argsArray[i];
+    if (f === OPS.save) pilha.push({ ctm, cor });
+    else if (f === OPS.restore) { const s = pilha.pop(); if (s) { ctm = s.ctm; cor = s.cor; } }
+    else if (f === OPS.transform) ctm = bolMatriz(ctm, a);
+    else if (f === OPS.paintFormXObjectBegin) { pilha.push({ ctm, cor }); if (a && a[0]) ctm = bolMatriz(ctm, a[0]); }
+    else if (f === OPS.paintFormXObjectEnd) { const s = pilha.pop(); if (s) { ctm = s.ctm; cor = s.cor; } }
+    else if (f === OPS.setFillRGBColor) cor = [a[0], a[1], a[2]];
+    else if (f === OPS.setFillGray || f === OPS.setFillCMYKColor || f === OPS.setFillColorN || f === OPS.setFillColor) cor = null;
+    else if (f === OPS.constructPath) {
+      const ops = a[0], c = a[1]; let k = 0;
+      caminho = { pts: [], curvas: 0, rect: null };
+      for (const op of ops) {
+        if (op === OPS.rectangle) {
+          const p1 = bolPonto(ctm, c[k], c[k + 1]), p2 = bolPonto(ctm, c[k] + c[k + 2], c[k + 1] + c[k + 3]);
+          if (ops.length === 1) caminho.rect = [p1[0], p1[1], p2[0], p2[1]];
+          caminho.pts.push(p1, p2); k += 4;
+        } else if (op === OPS.moveTo || op === OPS.lineTo) { caminho.pts.push(bolPonto(ctm, c[k], c[k + 1])); k += 2; }
+        else if (op === OPS.curveTo) { caminho.pts.push(bolPonto(ctm, c[k + 4], c[k + 5])); caminho.curvas++; k += 6; }
+        else if (op === OPS.curveTo2 || op === OPS.curveTo3) { caminho.pts.push(bolPonto(ctm, c[k + 2], c[k + 3])); caminho.curvas++; k += 4; }
+      }
+    }
+    else if (f === OPS.fill || f === OPS.eoFill) pintar(true, false);
+    else if (f === OPS.fillStroke || f === OPS.eoFillStroke || f === OPS.closeFillStroke || f === OPS.closeEOFillStroke) pintar(true, true);
+    else if (f === OPS.stroke || f === OPS.closeStroke) pintar(false, true);
+    else if (f === OPS.endPath || f === OPS.clip || f === OPS.eoClip) caminho = null;
+  }
+  return { ret, bolas, linhas };
+}
+/** Data ISO + dias. */
+function bolSomarDias(iso, n) { const d = new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000); return d.toISOString().slice(0, 10); }
+/** Título da página de cidade ("Chapada Gaucha - MG"): o texto mais alto da página. */
+function bolTitulo(textos, alturaPagina) {
+  const alto = textos.filter((t) => t.y > alturaPagina - 60 && /^[A-Za-zÀ-ÿ' .-]+ - [A-Z]{2}$/.test(t.str));
+  return alto.length ? alto.sort((a, b) => b.y - a.y)[0].str : '';
+}
+/**
+ * Lê o gráfico de uma página de cidade. `rodada` (AAAA-MM-DD) é a data da capa: o 1º rótulo do eixo ("18 Dez")
+ * tem que ser ela. Devolve { cidade, dias: [{data, chuvaMm, tmin, tmax}] } ou lança erro dizendo o que faltou.
+ */
+function bolLerGrafico(textos, desenhos, rodada, alturaPagina) {
+  const cidade = bolTitulo(textos, alturaPagina);
+  // grade: linhas horizontais compridas (0 mm embaixo, 100 mm em cima) e traços verticais (um a cada 3 dias)
+  const horiz = desenhos.linhas.filter((l) => Math.abs(l.y0 - l.y1) < 0.5 && Math.abs(l.x1 - l.x0) > 300);
+  const vert = desenhos.linhas.filter((l) => Math.abs(l.x0 - l.x1) < 0.5 && Math.abs(l.y1 - l.y0) > 2);
+  if (horiz.length < 2 || vert.length < 3) throw new Error('não achei a grade do gráfico');
+  const ys = horiz.map((l) => l.y0), yZero = Math.min(...ys), yCem = Math.max(...ys);
+  const xs = Array.from(new Set(vert.map((l) => Math.round(l.x0 * 100) / 100))).sort((a, b) => a - b);
+  const x0 = xs[0], passo = (xs[xs.length - 1] - xs[0]) / (3 * (xs.length - 1));
+  if (!(passo > 3) || !(yCem - yZero > 50)) throw new Error('grade do gráfico fora do esperado');
+  const mmPorPt = 100 / (yCem - yZero), grausPorPt = 50 / (yCem - yZero);
+  const dia = (x) => Math.floor((x - x0) / passo + 1e-6);
+  // 1º rótulo do eixo: "18 Dez" (ou "18" e "Dez" separados)
+  let primeiro = null;
+  const rot = textos.filter((t) => t.y < yZero).sort((a, b) => a.x - b.x);
+  for (let i = 0; i < rot.length && !primeiro; i++) {
+    const m = /^(\d{1,2})\s*([A-Za-z]{3})$/.exec(rot[i].str) || (i + 1 < rot.length && /^\d{1,2}$/.test(rot[i].str) && /^[A-Za-z]{3}$/.test(rot[i + 1].str) ? [null, rot[i].str, rot[i + 1].str] : null);
+    if (m && BOL_MESES[m[2].toLowerCase()]) primeiro = { dia: Number(m[1]), mes: BOL_MESES[m[2].toLowerCase()] };
+  }
+  if (!primeiro) throw new Error('não achei as datas do eixo');
+  const r = rodada.split('-').map(Number);
+  if (primeiro.dia !== r[2] || primeiro.mes !== r[1]) throw new Error('o eixo começa em ' + primeiro.dia + '/' + primeiro.mes + ', não na data da capa');
+  const chuva = {}, tmax = {}, tmin = {};
+  desenhos.ret.forEach((q) => { if (bolCorIgual(q.cor, BOL_CORES.chuva) && q.y0 >= yZero - 1 && q.y0 <= yZero + 1 && q.x0 > x0 - passo) chuva[dia((q.x0 + q.x1) / 2)] = Math.round(Math.max(0, (q.y1 - yZero) * mmPorPt) * 10) / 10; });
+  desenhos.bolas.forEach((b) => {
+    const alvo = bolCorIgual(b.cor, BOL_CORES.tmax) ? tmax : bolCorIgual(b.cor, BOL_CORES.tmin) ? tmin : null;
+    if (alvo && b.cy >= yZero - 2 && b.cy <= yCem + 2 && b.cx > x0 - passo) alvo[dia(b.cx)] = Math.round((-5 + (b.cy - yZero) * grausPorPt) * 10) / 10;
+  });
+  const dias = [];
+  for (let i = 0; i <= 60; i++) {
+    if (!(i in tmax) && !(i in chuva) && !(i in tmin)) continue;
+    dias.push({ data: bolSomarDias(rodada, i), chuvaMm: chuva[i] || 0, tmin: i in tmin ? tmin[i] : null, tmax: i in tmax ? tmax[i] : null });
+  }
+  if (dias.length < 10) throw new Error('li só ' + dias.length + ' dias do gráfico');
+  return { cidade, dias };
+}
+/**
+ * Abre o PDF do boletim: data da rodada (na capa, "dd/mm/aaaa") e a lista de cidades (título de cada página).
+ * `aoAvancar(pagina, total)` dá progresso. Devolve { rodada, cidades: [{nome, pagina}], ler(pagina) }.
+ */
+async function abrirBoletimPdf(pdfjs, dados, aoAvancar) {
+  const doc = await pdfjs.getDocument({ data: dados, isEvalSupported: false }).promise;
+  const capa = await bolTextos(await doc.getPage(1));
+  let rodada = null;
+  capa.forEach((t) => { const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(t.str); if (m && !rodada) rodada = m[3] + '-' + m[2] + '-' + m[1]; });
+  if (!rodada) throw new Error('Não achei a data da rodada na capa do PDF. É o boletim da Rural Clima?');
+  const cidades = [];
+  for (let p = 2; p <= doc.numPages; p++) {
+    const pagina = await doc.getPage(p);
+    const nome = bolTitulo(await bolTextos(pagina), pagina.getViewport({ scale: 1 }).height);
+    if (nome) cidades.push({ nome, pagina: p });
+    if (aoAvancar && (p % 10 === 0 || p === doc.numPages)) await aoAvancar(p, doc.numPages);
+  }
+  if (!cidades.length) throw new Error('Não achei páginas de cidade no PDF. É o boletim da Rural Clima?');
+  return {
+    rodada, cidades,
+    ler: async (numPagina) => {
+      const pagina = await doc.getPage(numPagina);
+      const altura = pagina.getViewport({ scale: 1 }).height;
+      return bolLerGrafico(await bolTextos(pagina), await bolDesenhos(pdfjs, pagina), rodada, altura);
+    },
+  };
+}
+/* BOLETIM-PDF-FIM */
+
+const BOL_CIDADE_KEY = 'irrigacao_boletim_cidade';   // { chaveDaFazenda: "Cidade - UF" } escolhida na última importação
+let BOL_PDF = null;   // boletim aberto no celular esperando a escolha da cidade
+/** Cartão "Boletim Rural Clima" na tela Clima: rodada, cidade, veranico, chuva por dia (45 dias) e o botão de importar. */
+function cardBoletim(dia) {
+  const pv = estacao().previsao || {}, b = pv.boletim;
+  const hoje = dia || hojeIso();
+  const botao = '<button type="button" class="btn btn-outline btn-sm" data-act="boletim-pdf">📄 Importar PDF</button><input type="file" id="bol-arquivo" accept="application/pdf,.pdf" hidden>';
+  const rodape = '<div id="bol-status" class="muted bol-status" aria-live="polite"></div><div id="bol-escolha"></div>';
+  if (!b || !b.dias || !b.dias.length) {
+    return '<div class="card card-boletim"><div class="row"><h2>📄 Boletim Rural Clima</h2>' + botao + '</div>' +
+      '<p class="muted" style="margin-top:6px">Sem boletim importado. Abra o PDF do boletim de previsão (Rural Clima/StoneX) aqui: o celular lê o gráfico da cidade mais perto e a planilha usa os 45 dias dele na previsão de 60 dias e no relatório das 18h.</p>' + rodape + '</div>';
+  }
+  const prox = b.dias.filter((d) => d.data >= hoje), idade = Math.round((Date.parse(hoje + 'T00:00:00Z') - Date.parse(b.rodada + 'T00:00:00Z')) / 86400000);
+  const velho = idade > 7;
+  const soma = (n) => prox.slice(0, n).reduce((t, d) => t + (d.chuvaMm || 0), 0);
+  // veranico: a maior sequência de dias sem chuva (< 1 mm) daqui pra frente, se tiver 7 dias ou mais
+  let melhor = null, atual = null;
+  prox.forEach((d) => { if ((d.chuvaMm || 0) < 1) { atual = atual ? Object.assign(atual, { ate: d.data, dias: atual.dias + 1 }) : { de: d.data, ate: d.data, dias: 1 }; if (!melhor || atual.dias > melhor.dias) melhor = atual; } else atual = null; });
+  const veranico = melhor && melhor.dias >= 7 ? melhor : null;
+  const ultimo = b.dias[b.dias.length - 1].data;
+  const resumo = '<div class="prev-resumo">' +
+    (prox.length ? '<span><small>15 dias</small><b>' + br(soma(15), 0) + ' mm</b><em>pelo boletim</em></span><span><small>até ' + esc(dataBr(ultimo)) + '</small><b>' + br(soma(prox.length), 0) + ' mm</b><em>' + prox.length + ' dias</em></span>' : '') +
+    '<span><small>Rodada</small><b class="' + (velho ? 'bol-velho' : '') + '">' + esc(dataBr(b.rodada)) + '</b><em>' + (idade <= 0 ? 'hoje' : 'há ' + idade + ' dia' + (idade === 1 ? '' : 's')) + ' · ' + esc(b.cidade) + '</em></span></div>';
+  const avisos = (veranico ? '<li class="' + (veranico.de <= hoje ? 'grave' : '') + '">☀️ ' + (veranico.de <= hoje ? 'Veranico em curso: ' : 'Veranico à vista: ') + veranico.dias + ' dias sem chuva de ' + esc(dataBr(veranico.de)) + ' a ' + esc(dataBr(veranico.ate)) + '. Programe a irrigação e o reservatório pra esse período.</li>' : '') +
+    (velho ? '<li>⚠️ Boletim com ' + idade + ' dias. Importe o PDF novo quando chegar.</li>' : '') +
+    (!prox.length ? '<li>⚠️ O boletim acabou em ' + esc(dataBr(ultimo)) + '. Importe o novo.</li>' : '');
+  return '<div class="card card-boletim"><div class="row"><h2>📄 Boletim Rural Clima</h2>' + botao + '</div>' + resumo +
+    (avisos ? '<ul class="alertas">' + avisos + '</ul>' : '') + graficoBoletim(b.dias, hoje) +
+    '<p class="muted bol-nota">Previsão de 45 dias do RC-Model (Rural Clima/StoneX) para ' + esc(b.cidade) + '. Nos 14 primeiros dias entra como mais um modelo; do 15º ao 45º é o que a planilha usa nos 60 dias (no lugar do sazonal).</p>' + rodape + '</div>';
+}
+/** Gráfico dos 45 dias do boletim: barras de chuva e a linha da máxima; marca o dia de hoje. */
+function graficoBoletim(dias, hoje) {
+  if (!dias.length) return '';
+  const W = 720, H = 150, pad = { l: 30, r: 30, t: 10, b: 24 };
+  const n = dias.length, passo = (W - pad.l - pad.r) / n;
+  const maxMm = Math.max(20, Math.ceil(Math.max(...dias.map((d) => d.chuvaMm || 0)) / 10) * 10);
+  const temps = dias.filter((d) => d.tmax != null || d.tmin != null);
+  const tMax = temps.length ? Math.ceil(Math.max(...temps.map((d) => Math.max(d.tmax == null ? -99 : d.tmax, d.tmin == null ? -99 : d.tmin))) / 5) * 5 : 40;
+  const tMin = temps.length ? Math.floor(Math.min(...temps.map((d) => Math.min(d.tmax == null ? 99 : d.tmax, d.tmin == null ? 99 : d.tmin))) / 5) * 5 : 10;
+  const yMm = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / maxMm);
+  const yT = (v) => pad.t + (H - pad.t - pad.b) * (1 - (v - tMin) / (tMax - tMin || 1));
+  const barras = dias.map((d, i) => { const h = Math.max(0, yMm(0) - yMm(d.chuvaMm || 0)); return '<rect class="bol-chuva' + (d.data < hoje ? ' passado' : '') + '" x="' + (pad.l + i * passo + 1).toFixed(1) + '" y="' + (yMm(0) - h).toFixed(1) + '" width="' + Math.max(1, passo - 2).toFixed(1) + '" height="' + h.toFixed(1) + '"><title>' + esc(dataBr(d.data)) + ': ' + br(d.chuvaMm, 1) + ' mm' + (d.tmin != null && d.tmax != null ? ' · ' + br(d.tmin, 0) + '–' + br(d.tmax, 0) + ' °C' : '') + '</title></rect>'; }).join('');
+  const linha = (campo, cls) => { const pts = dias.map((d, i) => (d[campo] == null ? null : (pad.l + (i + 0.5) * passo).toFixed(1) + ',' + yT(d[campo]).toFixed(1))).filter(Boolean); return pts.length > 1 ? '<polyline class="' + cls + '" points="' + pts.join(' ') + '"/>' : ''; };
+  const iHoje = dias.findIndex((d) => d.data >= hoje);
+  const marcaHoje = iHoje >= 0 ? '<line class="bol-hoje" x1="' + (pad.l + iHoje * passo).toFixed(1) + '" x2="' + (pad.l + iHoje * passo).toFixed(1) + '" y1="' + pad.t + '" y2="' + yMm(0).toFixed(1) + '"/>' : '';
+  const rotulos = dias.map((d, i) => (i % 5 === 0 ? '<text class="bol-eixo" x="' + (pad.l + (i + 0.5) * passo).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(dataBr(d.data)) + '</text>' : '')).join('');
+  const eixos = '<text class="bol-eixo" x="' + (pad.l - 4) + '" y="' + (yMm(maxMm) + 4).toFixed(1) + '" text-anchor="end">' + maxMm + ' mm</text><text class="bol-eixo" x="' + (pad.l - 4) + '" y="' + (yMm(0) + 4).toFixed(1) + '" text-anchor="end">0</text>' +
+    (temps.length ? '<text class="bol-eixo bol-eixo-t" x="' + (W - pad.r + 4) + '" y="' + (yT(tMax) + 4).toFixed(1) + '">' + tMax + '°</text><text class="bol-eixo bol-eixo-t" x="' + (W - pad.r + 4) + '" y="' + (yT(tMin) + 4).toFixed(1) + '">' + tMin + '°</text>' : '');
+  return '<div class="bol-grafico"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Chuva e temperatura dos 45 dias do boletim">' +
+    '<line class="bol-base" x1="' + pad.l + '" x2="' + (W - pad.r) + '" y1="' + yMm(0).toFixed(1) + '" y2="' + yMm(0).toFixed(1) + '"/>' + barras + linha('tmax', 'bol-tmax') + linha('tmin', 'bol-tmin') + marcaHoje + rotulos + eixos + '</svg>' +
+    '<div class="gfx-legenda"><span class="leg-bol-chuva">chuva (mm)</span><span class="leg-bol-tmax">máxima</span><span class="leg-bol-tmin">mínima</span></div></div>';
+}
+function bolStatus(txt, erro) { const el = $('#bol-status'); if (el) { el.textContent = txt || ''; el.classList.toggle('erro', !!erro); } }
+/** Abre o PDF escolhido, lista as cidades e, se a cidade da fazenda já é conhecida, manda direto. */
+async function importarBoletim(arquivo) {
+  const escolha = $('#bol-escolha'); if (escolha) escolha.innerHTML = '';
+  try {
+    if (!syncUrl()) throw new Error('Preencha o endereço da planilha em Ajustes antes.');
+    if (arquivo.size > 60 * 1024 * 1024) throw new Error('PDF grande demais (mais de 60 MB).');
+    bolStatus('Abrindo o leitor de PDF…');
+    const pdfjs = await carregarPdfjs();
+    const dados = new Uint8Array(await arquivo.arrayBuffer());
+    const b = await abrirBoletimPdf(pdfjs, dados, (p, n) => bolStatus('Lendo as cidades do boletim… página ' + p + ' de ' + n));
+    BOL_PDF = b;
+    const pv = estacao().previsao || {};
+    const lembrada = (ler(BOL_CIDADE_KEY, {}) || {})[chaveAtual()] || (pv.boletim && pv.boletim.cidade) || '';
+    const achada = lembrada ? b.cidades.find((c) => c.nome === lembrada) : null;
+    if (achada) { await enviarBoletim(achada.pagina); return; }
+    bolStatus('Boletim de ' + dataBr(b.rodada) + ' com ' + b.cidades.length + ' cidades. Escolha a mais perto da fazenda:');
+    if (escolha) escolha.innerHTML = '<div class="bol-escolha"><select id="bol-cidade" class="input">' + b.cidades.map((c) => '<option value="' + c.pagina + '">' + esc(c.nome) + '</option>').join('') + '</select>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-act="boletim-enviar">Usar esta cidade</button></div>';
+  } catch (e) { bolStatus('Não deu: ' + e.message, true); logAdd(false, 'Boletim PDF', e.message); }
+}
+/** Lê o gráfico da página escolhida e grava o boletim na planilha (`__boletim`). */
+async function enviarBoletim(pagina) {
+  const b = BOL_PDF; if (!b) return;
+  const bt = $('[data-act="boletim-enviar"]'); if (bt) bt.disabled = true;
+  try {
+    bolStatus('Lendo o gráfico…');
+    const g = await b.ler(Number(pagina));
+    bolStatus('Enviando ' + g.dias.length + ' dias de ' + g.cidade + ' à planilha…');
+    const r = await chamar('POST', null, { __boletim: { fazenda: chaveAtual(), fonte: 'Rural Clima', cidade: g.cidade, rodada: b.rodada, dias: g.dias } });
+    if (!r || !r.ok) throw new Error((r && r.erro) || 'a planilha recusou');
+    const lembradas = ler(BOL_CIDADE_KEY, {}) || {}; lembradas[chaveAtual()] = g.cidade; grava(BOL_CIDADE_KEY, lembradas);
+    const tot = g.dias.reduce((t, d) => t + (d.chuvaMm || 0), 0);
+    logAdd(true, 'Boletim PDF', g.cidade + ', rodada ' + dataBr(b.rodada) + ', ' + g.dias.length + ' dias, ' + br(tot, 0) + ' mm');
+    toast('📄 Boletim de ' + dataBr(b.rodada) + ' (' + g.cidade + ') guardado: ' + g.dias.length + ' dias, ' + br(tot, 0) + ' mm.');
+    BOL_PDF = null;
+    DADOS.hash = ''; await puxar(true);
+  } catch (e) { bolStatus('Não deu: ' + e.message, true); logAdd(false, 'Boletim PDF', e.message); if (bt) bt.disabled = false; }
+}
 const PREV_CEL_KEY = 'irrigacao_prev_cel';
 /** A previsão guardada está velha (mais de 3 h) ou sem números do Open-Meteo? */
 function previsaoVelha(e) {
@@ -2533,6 +2781,8 @@ document.addEventListener('click', async (ev) => {
       DADOS.hash = ''; await puxar(true);
     } catch (e) { toast(e.message, true); a.disabled = false; a.innerHTML = ico('refresh') + ' Atualizar'; }
   }
+  else if (act === 'boletim-pdf') { const inp = $('#bol-arquivo'); if (inp) inp.click(); }
+  else if (act === 'boletim-enviar') { const sel = $('#bol-cidade'); if (sel && sel.value) await enviarBoletim(sel.value); }
   else if (act === 'apagar') {
     const id = a.dataset.id;
     if (!confirm('Apagar este lançamento?')) return;

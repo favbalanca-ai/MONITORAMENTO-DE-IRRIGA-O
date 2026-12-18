@@ -22,6 +22,7 @@ var ABA = {
   PREVISAO: "PREVISAO",
   PREVISAO_HIST: "PREVISAO HISTORICO",
   PREVISAO_60: "PREVISAO 60 DIAS",
+  BOLETIM: "BOLETIM",
   PREVISAO_MODELOS: "PREVISAO MODELOS",
   CLIMA_INMET: "CLIMA INMET",
   SINAIS: "SINAIS ESTACAO",
@@ -152,6 +153,7 @@ var CABECALHOS = {
   SINAIS: ["Fazenda", "Data", "Vento oeste (% do dia)", "Direção predominante", "Pressão média (hPa)", "Pressão 24 h (hPa)", "Leituras", "Chuva 2 dias depois (mm)", "Vento norte (% do dia)"],
   PESOS: ["Fazenda", "Modelo", "Peso (%)", "Erro chuva (mm)", "Erro temperatura (°C)", "Acerto chove/não chove (%)", "Comparações", "Dias comparados", "Calculado em", "Vale?"],
   PREVISAO_60: ["Data", "Fonte", "Chuva (mm)", "Chance (%)", "Tmin", "Tmax", "Radiação (MJ/m²)", "Atualizado em", "Fazenda"],
+  BOLETIM: ["Fazenda", "Fonte", "Cidade", "Rodada", "Data", "Chuva (mm)", "Tmin", "Tmax", "Importado em", "Por"],
   PREVISAO_HIST: ["Fazenda", "Emitida em", "Dia previsto", "Chuva prevista (mm)", "Probabilidade (%)", "Modelos com chuva", "Modelos", "Chuva mín. modelos (mm)", "Chuva máx. modelos (mm)", "Tmin", "Tmax", "ET₀ (mm)", "Probabilidade modelos (%)"],
   LEITURAS: ["Quando (hora local)", "Chuva acum. dia (mm)", "Temp (°C)", "UR (%)", "Radiação (W/m²)", "Vento (m/s)", "Intervalo (min)", "Fonte", "Extras (JSON)", "Fazenda"],
   CLIMA: ["Data", "Tmax", "Tmin", "Tmed", "UR", "Vento", "Radiação (MJ/m²)", "Chuva (mm)", "Leituras (eq. 10 min)", "Estimado", "ET0 PM (mm)", "ET0 Hargreaves (mm)", "Horas de sol", "Fotoperíodo (h)", "Fazenda"],
@@ -231,6 +233,7 @@ function instalar() {
   criarAbaSeFaltar_(ss, ABA.PREVISAO, CABECALHOS.PREVISAO);
   criarAbaSeFaltar_(ss, ABA.PREVISAO_HIST, CABECALHOS.PREVISAO_HIST);
   criarAbaSeFaltar_(ss, ABA.PREVISAO_60, CABECALHOS.PREVISAO_60);
+  criarAbaSeFaltar_(ss, ABA.BOLETIM, CABECALHOS.BOLETIM);
   criarAbaSeFaltar_(ss, ABA.PREVISAO_MODELOS, CABECALHOS.PREVISAO_MODELOS);
   criarAbaSeFaltar_(ss, ABA.PESOS, CABECALHOS.PESOS);
   criarAbaSeFaltar_(ss, ABA.CLIMA_INMET, CABECALHOS.CLIMA_INMET);
@@ -1064,8 +1067,9 @@ function calcularFazenda_(cfg, areas, dia, previsao, irrig, umid, reservatorios,
   var climaMsg = Object.assign({}, climaDia, { et0: et0Dia, ultimaLeitura: ultLeitura ? ultLeitura.quando : null });
   var balReservatorios = balancoReservatorios_(cfg, (reservatorios || []).filter(function (r) { return r.chaveFazenda === cfg.chave; }), itens, irrig, niveis || [], dia, diasPrev);
   var rotulo = lerFazendas_().length > 1 ? cfg.nome : "";   // com uma fazenda só, o nome não precisa aparecer
-  var msg = Motor.montarMensagem(dia, climaMsg, itens, diasPrev, rotulo, balReservatorios);
-  var html = Motor.montarMensagemHtml(dia, climaMsg, itens, diasPrev, APP_URL, rotulo, balReservatorios);
+  var resumoBol = previsao && previsao.boletim && previsao.boletim.dias ? Motor.resumoBoletim(previsao.boletim, dia) : null;
+  var msg = Motor.montarMensagem(dia, climaMsg, itens, diasPrev, rotulo, balReservatorios, resumoBol);
+  var html = Motor.montarMensagemHtml(dia, climaMsg, itens, diasPrev, APP_URL, rotulo, balReservatorios, resumoBol);
   return { cfg: cfg, itens: itens, climaDia: climaDia, et0Dia: et0Dia, assunto: msg.assunto, texto: msg.texto, html: html,
     linhasClima: linhasClima, linhasBalanco: linhasBalanco, reservatorios: balReservatorios };
 }
@@ -1287,13 +1291,19 @@ function previsaoDaFazenda_(cfg, fornecido) {
   }
   // 60 dias: modelos até onde vão (14 dias) e depois a previsão sazonal do NCEP (CFSv2), só quando o app manda
   var longo = [], sazonalOk = false;
+  // boletim da Rural Clima (PDF importado no app): entra como mais um modelo nos 14 dias e cobre o 15º ao 45º dia
+  var boletim = lerBoletim_(cfg.chave), hojeB = Motor.paraLocal(Date.now(), cfg.fuso).slice(0, 10);
+  if (boletim) {
+    dias = Motor.juntarBoletim(dias, boletim.dias);
+    fontes.push("boletim Rural Clima " + boletim.rodada.split("-").reverse().join("/"));
+  }
   if (sazonalDoApp) {
     try {
-      longo = Motor.montarLongoPrazo(dias, Motor.lerSazonal(sazonalDoApp()), Motor.paraLocal(Date.now(), cfg.fuso).slice(0, 10), 60);
+      longo = Motor.montarLongoPrazoComBoletim(dias, Motor.lerSazonal(sazonalDoApp()), boletim ? boletim.dias : null, hojeB, 60);
       sazonalOk = true;
       fontes.push("NCEP CFSv2 sazonal via app");
     } catch (e4) { erros.push("Sazonal: " + e4.message); }
-  }
+  } else if (boletim) longo = Motor.montarLongoPrazoComBoletim(dias, [], boletim.dias, hojeB, 60);
   var horas = [], luz = [];
   if (cfg.latitude !== null && cfg.longitude !== null) {
     try {
@@ -1305,7 +1315,9 @@ function previsaoDaFazenda_(cfg, fornecido) {
       for (var i = 0; i < 4; i++) luz.push(Motor.luzDoDia(Motor.somarDias(hoje, i), cfg.latitude, cfg.longitude, cfg.fuso));
     } catch (e2) { erros.push("luz do dia: " + e2.message); }
   }
-  return { previsao: { fazenda: cfg.nome, atualizadoEm: Motor.paraLocal(Date.now(), cfg.fuso), dias: dias, fontes: fontes, horas: horas, luz: luz, longo: longo }, erros: erros, omOk: omOk, inmet: inmet, sazonalOk: sazonalOk };
+  var prev = { fazenda: cfg.nome, atualizadoEm: Motor.paraLocal(Date.now(), cfg.fuso), dias: dias, fontes: fontes, horas: horas, luz: luz, longo: longo };
+  if (boletim) prev.boletim = boletimParaPrevisao_(boletim, hojeB);
+  return { previsao: prev, erros: erros, omOk: omOk, inmet: inmet, sazonalOk: sazonalOk };
 }
 
 /**
@@ -1352,7 +1364,7 @@ function atualizarPrevisao(fornecidos) {
     if (!r.sazonalOk && anterior && anterior.longo && anterior.longo.length) {
       var hojeL = String(r.previsao.atualizadoEm).slice(0, 10);
       var sazAnt = anterior.longo.filter(function (d) { return d.fonte === "sazonal"; }).map(function (d) { return { data: d.data, chuvaMm: d.chuvaMm, tmax: d.tmax, tmin: d.tmin, radiacaoMJ: d.radiacaoMJ, membros: 0 }; });
-      r.previsao.longo = Motor.montarLongoPrazo(r.previsao.dias, sazAnt, hojeL, 60);
+      r.previsao.longo = Motor.montarLongoPrazoComBoletim(r.previsao.dias, sazAnt, r.previsao.boletim ? r.previsao.boletim.dias : null, hojeL, 60);
       r.previsao.longoDe = anterior.longoDe || anterior.atualizadoEm;
     }
     // placar dos modelos: guarda o que cada modelo previu, compara com a estação e pondera a previsão
@@ -1405,13 +1417,87 @@ function atualizarPrevisao(fornecidos) {
   lerFazendas_().forEach(function (cfg) {
     var p = mapa[cfg.chave];
     if (!p || !p.longo) return;
-    p.longo.forEach(function (d) { l60.push([d.data, d.fonte === "sazonal" ? "sazonal (CFSv2)" : "modelos", v2(d.chuvaMm), v2(d.probPct), v2(d.tmin), v2(d.tmax), v2(d.radiacaoMJ), p.atualizadoEm, cfg.nome]); });
+    p.longo.forEach(function (d) { l60.push([d.data, d.fonte === "sazonal" ? "sazonal (CFSv2)" : d.fonte === "boletim" ? "boletim (Rural Clima)" : "modelos", v2(d.chuvaMm), v2(d.probPct), v2(d.tmin), v2(d.tmax), v2(d.radiacaoMJ), p.atualizadoEm, cfg.nome]); });
   });
   criarAbaSeFaltar_(SpreadsheetApp.getActive(), ABA.PREVISAO_60, CABECALHOS.PREVISAO_60);
   escreverTabela_(ABA.PREVISAO_60, CABECALHOS.PREVISAO_60, l60);
   gravarCache_(2, JSON.stringify({ porFazenda: mapa }));
   log_("previsão", falhou ? "parcial" : "ok", resumoLog.join(" / "));
   return mapa[fazendas[0].chave] || null;
+}
+
+/* ------------------------------ Boletim de previsão (PDF da Rural Clima importado no app) ------------------------------ */
+
+/** Boletim guardado na aba BOLETIM para a fazenda (chave), ou null. Um boletim por fazenda. */
+function lerBoletim_(chave) {
+  var memo = MEMO_.boletim || (MEMO_.boletim = {});
+  if (memo[chave] !== undefined) return memo[chave];
+  var aba = SpreadsheetApp.getActive().getSheetByName(ABA.BOLETIM);
+  var b = null;
+  if (aba && aba.getLastRow() >= 2) {
+    var fuso = (fazendaPorChave_(chave) || lerFazendas_()[0]).fuso;
+    var dataTxt = function (v) { return v instanceof Date ? dataIso_(v, fuso) : String(v || "").slice(0, 10); };
+    var n = function (x) { return x === "" || x === null || x === undefined ? null : Number(x); };
+    aba.getRange(2, 1, aba.getLastRow() - 1, CABECALHOS.BOLETIM.length).getValues().forEach(function (l) {
+      if (!l[0] || !l[4] || chaveFazenda_(String(l[0])) !== chave) return;
+      if (!b) b = { fonte: String(l[1] || ""), cidade: String(l[2] || ""), rodada: dataTxt(l[3]), importadoEm: String(l[8] || ""), dias: [] };
+      b.dias.push({ data: dataTxt(l[4]), chuvaMm: n(l[5]), tmin: n(l[6]), tmax: n(l[7]) });
+    });
+    if (b) { try { b = Motor.validarBoletim(b, b.importadoEm); } catch (e) { b = null; } }
+  }
+  memo[chave] = b;
+  return b;
+}
+
+/** O que vai na previsão (cache e app): o boletim inteiro mais o resumo contado de hoje. */
+function boletimParaPrevisao_(b, hoje) {
+  return { fonte: b.fonte, cidade: b.cidade, rodada: b.rodada, importadoEm: b.importadoEm, dias: b.dias, resumo: Motor.resumoBoletim(b, hoje) };
+}
+
+/**
+ * doPost {__boletim}: grava o boletim de uma fazenda (substitui o anterior dela) e já o aplica na previsão guardada,
+ * sem esperar a próxima rodada do Open-Meteo.
+ */
+function gravarBoletim_(d, u) {
+  var cfg = fazendaPorChave_(String(d.fazenda || "")) || null;
+  if (!cfg) throw new Error("Fazenda não encontrada.");
+  if (JSON.stringify(d).length > 200000) throw new Error("Boletim grande demais.");
+  var agora = Motor.paraLocal(Date.now(), cfg.fuso), hoje = agora.slice(0, 10);
+  var b = Motor.validarBoletim({ fonte: String(d.fonte || "Rural Clima").slice(0, 60), cidade: d.cidade, rodada: d.rodada, dias: d.dias }, agora);
+  var ss = SpreadsheetApp.getActive();
+  var aba = criarAbaSeFaltar_(ss, ABA.BOLETIM, CABECALHOS.BOLETIM);
+  var outras = [];
+  if (aba.getLastRow() >= 2) {
+    aba.getRange(2, 1, aba.getLastRow() - 1, CABECALHOS.BOLETIM.length).getValues().forEach(function (l) {
+      if (l[0] && chaveFazenda_(String(l[0])) !== cfg.chave) outras.push(l);
+    });
+  }
+  var por = u ? u.nome : String(d.por || "");
+  var linhas = b.dias.map(function (x) { return [cfg.nome, T_(b.fonte), T_(b.cidade), b.rodada, x.data, x.chuvaMm, x.tmin === null ? "" : x.tmin, x.tmax === null ? "" : x.tmax, agora, T_(por)]; });
+  escreverTabela_(ABA.BOLETIM, CABECALHOS.BOLETIM, outras.concat(linhas));
+  limparMemo_("boletim");
+  // aplica na previsão que já está guardada
+  var mapa = lerPrevisoes_(), p = mapa[cfg.chave];
+  if (p && p.dias) {
+    p.dias = Motor.juntarBoletim(p.dias, b.dias);
+    var sazAnt = (p.longo || []).filter(function (x) { return x.fonte === "sazonal"; }).map(function (x) { return { data: x.data, chuvaMm: x.chuvaMm, tmax: x.tmax, tmin: x.tmin, radiacaoMJ: x.radiacaoMJ, membros: 0 }; });
+    p.longo = Motor.montarLongoPrazoComBoletim(p.dias, sazAnt, b.dias, hoje, 60);
+    p.boletim = boletimParaPrevisao_(b, hoje);
+    p.fontes = (p.fontes || []).filter(function (f) { return !/^boletim Rural Clima/.test(f); });
+    p.fontes.push("boletim Rural Clima " + b.rodada.split("-").reverse().join("/"));
+    mapa[cfg.chave] = p;
+    gravarCache_(2, JSON.stringify({ porFazenda: mapa }));
+    var v2 = function (x) { return x === null || x === undefined ? "" : x; }, l60 = [];
+    lerFazendas_().forEach(function (f) {
+      var q = mapa[f.chave];
+      if (!q || !q.longo) return;
+      q.longo.forEach(function (x) { l60.push([x.data, x.fonte === "sazonal" ? "sazonal (CFSv2)" : x.fonte === "boletim" ? "boletim (Rural Clima)" : "modelos", v2(x.chuvaMm), v2(x.probPct), v2(x.tmin), v2(x.tmax), v2(x.radiacaoMJ), q.atualizadoEm, f.nome]); });
+    });
+    criarAbaSeFaltar_(ss, ABA.PREVISAO_60, CABECALHOS.PREVISAO_60);
+    escreverTabela_(ABA.PREVISAO_60, CABECALHOS.PREVISAO_60, l60);
+  }
+  log_("boletim", "ok", cfg.nome + ": " + b.cidade + ", rodada " + b.rodada + ", " + b.dias.length + " dias, por " + (por || "?"));
+  return { ok: true, boletim: boletimParaPrevisao_(b, hoje), hash: hashDados_() };
 }
 
 /* ------------------------------ Sentinel-2: estatísticas do índice dentro de um pivô (FIS) ------------------------------ */
@@ -2187,11 +2273,11 @@ function aviso_(texto) {
  * O endereço /exec vai na tela ⚙️ Sincronizar do app (nunca no GitHub).
  *
  * doGet  ?acao=dados | hash | historico&pivo=&dias= | usuarios     (&s=<sessão>)
- * doPost {__login} {__lancamento} {__apagar} {__recalcular} {__previsao} {__previsaoDados} {__pivo} {__reservatorio} {__usuario} {__trocarPin} {__push} {__pushSair}
+ * doPost {__login} {__lancamento} {__apagar} {__recalcular} {__previsao} {__previsaoDados} {__boletim} {__pivo} {__reservatorio} {__usuario} {__trocarPin} {__push} {__pushSair}
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-27";
+var VERSAO_SERVIDOR = "2026.10.16-28";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;
@@ -2293,6 +2379,10 @@ function doPost(e) {
         sazonal: d.sazonal && typeof d.sazonal === "object" && d.sazonal.daily ? d.sazonal : null };
       var okPD = atualizarPrevisao(forn);
       return json_({ ok: true, atualizou: !!okPD, log: ultimoLog_("previsão"), hash: hashDados_() });
+    }
+    if (tipo === "__boletim") {
+      // boletim de previsão (PDF lido no celular); qualquer usuário logado pode (é só previsão)
+      try { return json_(gravarBoletim_(d, u)); } catch (eB) { return json_({ ok: false, erro: eB.message }); }
     }
     if (tipo === "__pivo") {
       exigirAdmin_(u);

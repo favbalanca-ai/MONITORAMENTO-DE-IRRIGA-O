@@ -922,6 +922,104 @@ test("piscinão: cartão na tela Hoje, lançamento de nível e fonte de água no
   await a.ctx.close();
 });
 
+/**
+ * PDF no formato do boletim da Rural Clima (capa com a data da rodada; uma página por cidade com o gráfico de 45 dias:
+ * barras azuis de chuva, bolinhas laranja/azul-claro de Tmax/Tmin, grade com 0 e 100 mm e um traço a cada 3 dias).
+ * O boletim de verdade é licenciado e não vai pro repositório: este imita só o desenho.
+ */
+function pdfBoletim(rodada: string, cidades: { nome: string; dias: { chuvaMm: number; tmin: number; tmax: number }[] }[]): Buffer {
+  const X0 = 84, PASSO = 15.2, Y0 = 170, Y100 = 430, ALT = Y100 - Y0;
+  const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const n = (x: number) => x.toFixed(2);
+  const circulo = (cx: number, cy: number, r: number) => { const k = 0.5523 * r; return `${n(cx + r)} ${n(cy)} m ${n(cx + r)} ${n(cy + k)} ${n(cx + k)} ${n(cy + r)} ${n(cx)} ${n(cy + r)} c ${n(cx - k)} ${n(cy + r)} ${n(cx - r)} ${n(cy + k)} ${n(cx - r)} ${n(cy)} c ${n(cx - r)} ${n(cy - k)} ${n(cx - k)} ${n(cy - r)} ${n(cx)} ${n(cy - r)} c ${n(cx + k)} ${n(cy - r)} ${n(cx + r)} ${n(cy - k)} ${n(cx + r)} ${n(cy)} c h f\n`; };
+  const paginaCidade = (c: { nome: string; dias: { chuvaMm: number; tmin: number; tmax: number }[] }) => {
+    const [ano, mes, dia] = rodada.split("-").map(Number) as [number, number, number];
+    let t = `BT /F1 14 Tf 26 550 Td (${c.nome}) Tj ET\n`;
+    for (let i = 0; i < c.dias.length; i += 3) {
+      const d = new Date(Date.UTC(ano, mes - 1, dia + i));
+      t += `BT /F1 8 Tf ${n(X0 + i * PASSO - 10)} 153 Td (${String(d.getUTCDate()).padStart(2, "0")} ${MESES[d.getUTCMonth()]}) Tj ET\n`;
+      t += `0 0 0 RG 0.5 w ${n(X0 + i * PASSO)} ${Y0 - 5} m ${n(X0 + i * PASSO)} ${Y0} l S\n`;
+    }
+    for (let k = 0; k <= 10; k++) t += `0.8 0.8 0.8 RG 0.5 w ${X0} ${n(Y0 + (ALT * k) / 10)} m ${n(X0 + 45 * PASSO)} ${n(Y0 + (ALT * k) / 10)} l S\n`;
+    c.dias.forEach((d, i) => {
+      t += `0.196 0.565 0.737 rg ${n(X0 + i * PASSO + 2)} ${Y0} ${n(PASSO - 4)} ${n((d.chuvaMm * ALT) / 100)} re f\n`;
+      t += `0.992 0.678 0.353 rg ` + circulo(X0 + (i + 0.5) * PASSO, Y0 + ((d.tmax + 5) * ALT) / 50, 2);
+      t += `0.310 0.788 0.859 rg ` + circulo(X0 + (i + 0.5) * PASSO, Y0 + ((d.tmin + 5) * ALT) / 50, 2);
+    });
+    return t;
+  };
+  const conteudos = [`BT /F1 20 Tf 300 400 Td (Previsoes Climaticas) Tj ET\nBT /F1 12 Tf 330 370 Td (Rodada: ${rodada.split("-").reverse().join("/")}) Tj ET\n`, ...cidades.map(paginaCidade)];
+  const objs: string[] = [];
+  const kids = conteudos.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
+  objs.push("<< /Type /Catalog /Pages 2 0 R >>");
+  objs.push(`<< /Type /Pages /Kids [${kids}] /Count ${conteudos.length} >>`);
+  objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  conteudos.forEach((c, i) => {
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.92 595.92] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${Buffer.byteLength(c)} >>\nstream\n${c}endstream`);
+  });
+  let pdf = "%PDF-1.4\n"; const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(Buffer.byteLength(pdf)); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+
+test("boletim Rural Clima: o celular lê o gráfico do PDF, escolhe a cidade e a planilha passa a usar os 45 dias", async () => {
+  const amb = planilha();
+  const om = JSON.parse(readFileSync(new URL("../fixtures/previsao_openmeteo_modelos.json", import.meta.url), "utf8"));
+  amb.respostaHttp = (url) => (url.includes("hourly=") ? { code: 500, corpo: {} } : url.includes("open-meteo") ? { code: 200, corpo: om } : { code: 500, corpo: {} });
+  amb.chamar("atualizarPrevisao");
+  const { ctx, page, chamadas } = await abrir(amb);
+  // o leitor de PDF do CDN vem da cópia local (node_modules)
+  const PDFJS = new URL("../../node_modules/pdfjs-dist/legacy/build/", import.meta.url).pathname;
+  await ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js\/3\.11\.174\/pdf(\.worker)?\.min\.js/, (r) => {
+    r.fulfill({ status: 200, contentType: "text/javascript", body: readFileSync(join(PDFJS, r.request().url().includes("worker") ? "pdf.worker.min.js" : "pdf.min.js")) });
+  });
+  await configurarEEntrar(page, "jose", "4321");   // operador também pode importar
+  await page.getByRole("link", { name: /Clima/ }).click();
+  await page.getByText("Sem boletim importado").waitFor();
+  // 45 dias a partir da rodada (06/02): chuva até 09/02, seco de 10 a 25/02, chuva de novo
+  const dias = []; for (let i = 0; i < 45; i++) { const seco = i >= 4 && i <= 19; dias.push({ chuvaMm: seco ? 0 : 12.5, tmin: 20, tmax: seco ? 36 : 29 }); }
+  const pdf = pdfBoletim("2026-02-06", [{ nome: "Buritis - MG", dias: dias.map((d) => ({ ...d, chuvaMm: 5 })) }, { nome: "Chapada Gaucha - MG", dias }]);
+  await page.locator("#bol-arquivo").setInputFiles({ name: "Previsoes_06_02_2026.pdf", mimeType: "application/pdf", buffer: pdf });
+  // primeira vez: não sabe a cidade da fazenda → escolhe
+  await page.getByText(/Boletim de 06\/02 com 2 cidades/).waitFor();
+  await page.locator("#bol-cidade").selectOption({ label: "Chapada Gaucha - MG" });
+  await page.getByRole("button", { name: "Usar esta cidade" }).click();
+  await page.getByText(/Boletim de 06\/02 \(Chapada Gaucha - MG\) guardado: 45 dias, 363 mm/).waitFor();
+  assert.ok(chamadas.includes("POST __boletim"));
+  // planilha: aba BOLETIM com os 45 dias lidos do desenho
+  const linhas = amb.aba("BOLETIM").objetos();
+  assert.equal(linhas.length, 45);
+  assert.equal(linhas[0]!["Cidade"], "Chapada Gaucha - MG");
+  assert.equal(String(linhas[0]!["Data"]).slice(0, 10), "2026-02-06");
+  assert.equal(Number(linhas[0]!["Chuva (mm)"]), 12.5);
+  assert.equal(Number(linhas[4]!["Chuva (mm)"]), 0);
+  assert.equal(Number(linhas[4]!["Tmax"]), 36);
+  assert.equal(Number(linhas[4]!["Tmin"]), 20);
+  assert.equal(amb.aba("PREVISAO 60 DIAS").objetos()[6]!["Fonte"], "boletim (Rural Clima)");
+  // cartão: rodada, cidade, veranico à vista e o gráfico com as 45 barras
+  const card = page.locator(".card-boletim");
+  await card.getByText(/Veranico à vista: 16 dias sem chuva de 10\/02 a 25\/02/).waitFor();
+  await card.getByText(/06\/02/).first().waitFor();
+  await card.getByText(/Chapada Gaucha - MG/).first().waitFor();
+  assert.equal(await card.locator(".bol-chuva").count(), 45);
+  await page.screenshot({ path: PRINTS + "clima-boletim.png", fullPage: true });
+  // segunda importação: a cidade fica lembrada e vai direto, sem perguntar
+  await page.locator("#bol-arquivo").setInputFiles({ name: "Previsoes_08_02_2026.pdf", mimeType: "application/pdf", buffer: pdfBoletim("2026-02-08", [{ nome: "Chapada Gaucha - MG", dias: dias.slice(2) }]) });
+  await page.getByText(/Boletim de 08\/02 \(Chapada Gaucha - MG\) guardado: 43 dias/).waitFor();
+  assert.equal(await page.locator("#bol-cidade").count(), 0);
+  assert.equal(amb.aba("BOLETIM").objetos().length, 43);
+  // PDF que não é o boletim: avisa e não manda nada
+  const antes = chamadas.filter((c) => c === "POST __boletim").length;
+  await page.locator("#bol-arquivo").setInputFiles({ name: "outro.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdfBoletim("2026-02-08", []).toString("latin1").replace("Rodada: 08/02/2026", "Sem data aqui"), "latin1") });
+  await page.getByText(/Não achei a data da rodada na capa/).waitFor();
+  assert.equal(chamadas.filter((c) => c === "POST __boletim").length, antes);
+  assert.deepEqual((page as unknown as { erros: string[] }).erros, []);
+  await ctx.close();
+});
+
 test("piscinão: administrador cadastra pelo app e liga o pivô a ele", async () => {
   const amb = planilha();
   const { ctx, page } = await abrir(amb);

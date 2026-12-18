@@ -2229,6 +2229,135 @@ var Motor = (function () {
   function n0_(x) {
       return Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   }
+  // ---- src/motor/boletim.ts ----
+  /** Nome do boletim na comparação modelo a modelo. */
+  const MODELO_BOLETIM = "RC-Model (boletim)";
+  /** A partir de quantos dias seguidos sem chuva o boletim vira aviso de veranico. */
+  const VERANICO_MIN_DIAS = 7;
+  /** Dia com menos que isto conta como "sem chuva" no veranico. */
+  const VERANICO_LIMIAR_MM = 1;
+  /** Boletim com rodada mais velha que isto é avisado como velho. */
+  const BOLETIM_VELHO_DIAS = 7;
+  const ehData = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + "T00:00:00Z"));
+  const numOuNull = (x) => (x === null || x === undefined || x === "" ? null : Number.isFinite(Number(x)) ? Number(x) : NaN);
+  /** Confere o que o app mandou; devolve o boletim limpo (dias em ordem, sem repetidos) ou lança erro em português. */
+  function validarBoletim(x, importadoEm) {
+      const b = x;
+      if (!b || typeof b !== "object")
+          throw new Error("Boletim vazio.");
+      if (!ehData(b.rodada))
+          throw new Error("Boletim sem a data da rodada.");
+      const cidade = String(b.cidade || "").trim().slice(0, 80);
+      if (!cidade)
+          throw new Error("Boletim sem a cidade.");
+      if (!Array.isArray(b.dias) || !b.dias.length)
+          throw new Error("Boletim sem dias.");
+      if (b.dias.length > 120)
+          throw new Error("Boletim com dias demais.");
+      const porDia = new Map();
+      for (const d of b.dias) {
+          if (!d || !ehData(d.data))
+              throw new Error("Boletim com dia sem data.");
+          const chuva = numOuNull(d.chuvaMm), tmin = numOuNull(d.tmin), tmax = numOuNull(d.tmax);
+          if (chuva === null || Number.isNaN(chuva) || chuva < 0 || chuva > 500)
+              throw new Error(`Chuva inválida em ${d.data}.`);
+          if (Number.isNaN(tmin) || Number.isNaN(tmax) || (tmin !== null && (tmin < -20 || tmin > 50)) || (tmax !== null && (tmax < -20 || tmax > 55)))
+              throw new Error(`Temperatura inválida em ${d.data}.`);
+          porDia.set(d.data, { data: d.data, chuvaMm: Math.round(chuva * 10) / 10, tmin: tmin === null ? null : Math.round(tmin * 10) / 10, tmax: tmax === null ? null : Math.round(tmax * 10) / 10 });
+      }
+      return {
+          fonte: String(b.fonte || "Rural Clima RC-Model").trim().slice(0, 60),
+          cidade, rodada: b.rodada, importadoEm,
+          dias: [...porDia.values()].sort((a, c) => (a.data < c.data ? -1 : 1)),
+      };
+  }
+  /** Maior sequência de dias sem chuva no boletim a partir de `hoje` (inclusive); null se menor que o mínimo. */
+  function veranicoBoletim(dias, hoje, minDias = VERANICO_MIN_DIAS) {
+      let melhor = null, atual = null;
+      for (const d of [...dias].filter((x) => x.data >= hoje).sort((a, b) => (a.data < b.data ? -1 : 1))) {
+          if (d.chuvaMm < VERANICO_LIMIAR_MM) {
+              if (atual && somarDiasBoletim_(atual.ate, 1) === d.data) {
+                  atual.ate = d.data;
+                  atual.dias++;
+              }
+              else
+                  atual = { dias: 1, de: d.data, ate: d.data, emCurso: d.data <= hoje };
+              if (!melhor || atual.dias > melhor.dias)
+                  melhor = atual;
+          }
+          else
+              atual = null;
+      }
+      return melhor && melhor.dias >= minDias ? { ...melhor } : null;
+  }
+  /** Junta o boletim aos modelos de cada dia (como mais um modelo) e refaz a faixa/concordância. */
+  function juntarBoletim(dias, boletim) {
+      if (!boletim || !boletim.length)
+          return dias;
+      const porDia = new Map();
+      for (const b of boletim)
+          porDia.set(b.data, b);
+      return dias.map((d) => {
+          const b = porDia.get(d.data);
+          const modelos = (d.modelos || []).filter((m) => m.nome !== MODELO_BOLETIM);
+          if (!b)
+              return modelos.length === (d.modelos || []).length ? d : { ...d, modelos };
+          modelos.push({ nome: MODELO_BOLETIM, chuvaMm: b.chuvaMm, tmax: b.tmax, tmin: b.tmin });
+          const e = { ...d, modelos };
+          const f = modelos.length >= 2 ? faixaChuva(modelos) : undefined;
+          if (f)
+              e.faixaChuva = f;
+          return e;
+      });
+  }
+  /**
+   * Série de `n` dias depois de `hoje`: modelos (até 14 dias) → boletim (até 45 dias) → sazonal.
+   * É a `montarLongoPrazo` com o boletim no meio.
+   */
+  function montarLongoPrazoComBoletim(dias, sazonal, boletim, hoje, n = 60) {
+      const porDia = new Map();
+      for (const d of dias)
+          if (d.chuvaMm !== null && d.chuvaMm !== undefined)
+              porDia.set(d.data, d);
+      const bol = new Map();
+      for (const b of boletim || [])
+          bol.set(b.data, b);
+      const saz = new Map();
+      for (const s of sazonal)
+          saz.set(s.data, s);
+      const out = [];
+      let data = hoje;
+      for (let i = 0; i < n; i++) {
+          data = somarDiasBoletim_(data, 1);
+          const m = porDia.get(data);
+          if (m) {
+              out.push({ data, fonte: "modelos", chuvaMm: m.chuvaMm, probPct: m.probPct, tmax: m.tmax, tmin: m.tmin, radiacaoMJ: m.radiacaoMJ ?? null });
+              continue;
+          }
+          const b = bol.get(data);
+          if (b) {
+              out.push({ data, fonte: "boletim", chuvaMm: b.chuvaMm, probPct: null, tmax: b.tmax, tmin: b.tmin, radiacaoMJ: null });
+              continue;
+          }
+          const s = saz.get(data);
+          if (s)
+              out.push({ data, fonte: "sazonal", chuvaMm: s.chuvaMm, probPct: null, tmax: s.tmax, tmin: s.tmin, radiacaoMJ: s.radiacaoMJ });
+      }
+      return out;
+  }
+  /** O que o app e o relatório mostram do boletim, já contado a partir de hoje. */
+  function resumoBoletim(b, hoje) {
+      const prox = b.dias.filter((d) => d.data >= hoje);
+      const idade = Math.round((Date.parse(hoje + "T00:00:00Z") - Date.parse(b.rodada + "T00:00:00Z")) / 86400000);
+      const r1 = (x) => Math.round(x * 10) / 10;
+      return {
+          cidade: b.cidade, rodada: b.rodada, diasRestantes: prox.length, ate: prox.length ? prox[prox.length - 1].data : null,
+          chuvaMm: r1(prox.reduce((t, d) => t + d.chuvaMm, 0)),
+          chuva15Mm: r1(prox.slice(0, 15).reduce((t, d) => t + d.chuvaMm, 0)),
+          veranico: veranicoBoletim(b.dias, hoje), velho: idade > BOLETIM_VELHO_DIAS, idadeDias: idade,
+      };
+  }
+  const somarDiasBoletim_ = (data, k) => new Date(Date.parse(data + "T00:00:00Z") + k * 86400000).toISOString().slice(0, 10);
   // ---- src/push/p256.ts ----
   /**
    * Curva P-256 (secp256r1) em BigInt, só o necessário para o VAPID do Web Push: chave pública a partir
@@ -2737,7 +2866,17 @@ var Motor = (function () {
           !(irrigar && / passou da AFD /.test(a)) &&
           !(comPlano && (/^Déficit maior do que uma volta repõe/.test(a) || /só acompanha, o déficit não baixa/.test(a))));
   }
-  function montarMensagem(data, clima, itens, previsao = [], nomeFazenda = "", reservatorios = []) {
+  /** Linhas do boletim em PDF (Rural Clima) no relatório: veranico e chuva dos próximos 15/45 dias. */
+  function linhasBoletim(b) {
+      if (!b || !b.diasRestantes)
+          return [];
+      const l = [];
+      if (b.veranico)
+          l.push(`📄 Boletim ${br(b.rodada)} (${b.cidade}): ${b.veranico.emCurso ? "veranico em curso, " : ""}${b.veranico.dias} dias sem chuva de ${br(b.veranico.de)} a ${br(b.veranico.ate)}.`);
+      l.push(`📄 Boletim ${br(b.rodada)}${b.veranico ? "" : ` (${b.cidade})`}: ${n0(b.chuva15Mm)} mm em 15 dias · ${n0(b.chuvaMm)} mm até ${br(b.ate)}${b.velho ? ` · ⚠️ rodada com ${b.idadeDias} dias, importe o boletim novo` : ""}.`);
+      return l;
+  }
+  function montarMensagem(data, clima, itens, previsao = [], nomeFazenda = "", reservatorios = [], boletim = null) {
       const irrigar = itens.filter((i) => i.linha?.decisao === "IRRIGAR").length;
       const assunto = `Manejo ${br(data)}${nomeFazenda ? ` · ${nomeFazenda}` : ""}: ${irrigar ? `irrigar ${irrigar} pivô(s)` : "nenhum pivô para irrigar"}`;
       const rs = resumoDoDia(itens);
@@ -2776,6 +2915,7 @@ var Motor = (function () {
           if (r7.et0Mm !== null && r7.dias >= 3)
               l.push(`   ${r7.dias} dias: chuva ${n1(r7.chuvaMm)} mm · ET₀ ${n1(r7.et0Mm)} mm · saldo ${r7.saldoMm >= 0 ? "+" : ""}${n1(r7.saldoMm)} mm`);
       }
+      l.push(...linhasBoletim(boletim));
       for (const b of reservatorios) {
           l.push("");
           l.push(...linhasReservatorio(b));
@@ -2848,7 +2988,7 @@ var Motor = (function () {
   }
   const h = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   /** Versão em HTML do mesmo relatório, para o e-mail (cores do semáforo e tabelinha por pivô). */
-  function montarMensagemHtml(data, clima, itens, previsao = [], linkApp = "", nomeFazenda = "", reservatorios = []) {
+  function montarMensagemHtml(data, clima, itens, previsao = [], linkApp = "", nomeFazenda = "", reservatorios = [], boletim = null) {
       const rs = resumoDoDia(itens);
       const prox = previsao.filter((d) => d.data > data).slice(0, 3);
       const p2 = chuvaPrevista(previsao, data, 2);
@@ -2880,6 +3020,8 @@ var Motor = (function () {
       const r7 = resumoPrevisao(previsao, data, 7);
       if (r7.et0Mm !== null && r7.dias >= 3)
           html += `<br><span style="color:#64757d">${r7.dias} dias: chuva ${n1(r7.chuvaMm)} mm · ET₀ ${n1(r7.et0Mm)} mm · saldo ${r7.saldoMm >= 0 ? "+" : ""}${n1(r7.saldoMm)} mm</span>`;
+      for (const lb of linhasBoletim(boletim))
+          html += `<br><span style="${/sem chuva/.test(lb) ? "color:#b7791f;font-weight:600" : "color:#64757d"}">${h(lb)}</span>`;
       html += `</div>`;
       for (const b of reservatorios) {
           const cor = SEM_COR[b.semaforo];
@@ -2985,5 +3127,5 @@ var Motor = (function () {
     };
   }
 
-  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, montarMensagem, montarMensagemHtml, montarAlerta };
+  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, MODELO_BOLETIM, VERANICO_MIN_DIAS, VERANICO_LIMIAR_MM, BOLETIM_VELHO_DIAS, validarBoletim, veranicoBoletim, juntarBoletim, montarLongoPrazoComBoletim, resumoBoletim, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, linhasBoletim, montarMensagem, montarMensagemHtml, montarAlerta };
 })();

@@ -642,8 +642,8 @@ export function lerSazonal(json: unknown): DiaSazonal[] {
 
 export interface DiaLongoPrazo {
   data: DataISO;
-  /** "modelos" = os 9 modelos (até 14 dias); "sazonal" = tendência climática do CFSv2 (menos certa). */
-  fonte: "modelos" | "sazonal";
+  /** "modelos" = os 9 modelos (até 14 dias); "boletim" = PDF da consultoria (até 45 dias); "sazonal" = tendência climática do CFSv2 (menos certa). */
+  fonte: "modelos" | "boletim" | "sazonal";
   chuvaMm: number | null;
   probPct: number | null;
   tmax: number | null;

@@ -34,6 +34,11 @@ feitos sem internet.
   **ensemble do ECMWF**: 51 rodadas, de onde sai a chance de chuva mostrada e a faixa p10–p90 de cada dia). A previsão sazonal do NCEP (CFSv2, 60 dias) também é buscada pelo celular, mas só vai para a aba
   PREVISAO 60 DIAS da planilha (o cartão no app foi retirado a pedido da dona) — e, em
   "Detalhes", 14 dias com UR, vento/rajada, ET₀, horas de sol e UV e a tabela de chuva modelo a modelo.
+  **Boletim Rural Clima** (cartão abaixo): o botão **Importar PDF** abre o boletim de previsão da Rural Clima/StoneX
+  no celular; o app lê o gráfico de 45 dias da cidade escolhida (barras de chuva e bolinhas de Tmax/Tmin, com o
+  pdf.js) e manda para a planilha (`__boletim`). A cidade fica lembrada: nas próximas vezes vai direto. O cartão
+  mostra a rodada, a chuva dos 15 dias e até o fim, o gráfico dos 45 dias e avisa **veranico** (7 dias ou mais sem
+  chuva) e boletim velho (mais de 7 dias).
   **Placar dos modelos**: a planilha compara o que cada modelo previu (1 a 7 dias antes) com o que a estação
   mediu e dá peso a quem acerta mais nos últimos 30 dias (erros recentes pesam mais); com 5 dias medidos, a
   chuva, a chance e a temperatura de cada dia passam a ser o **consenso ponderado** (o "melhor ajuste" fica entre

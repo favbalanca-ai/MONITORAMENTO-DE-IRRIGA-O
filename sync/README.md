@@ -76,7 +76,10 @@ Tudo roda no Google, sem servidor nem PC ligado: a planilha guarda os dados e o 
      modelos (%)" do PREVISAO HISTORICO). Limiares na CONFIG APP: **SINAL VENTO OESTE %** (40), **SINAL VENTO NORTE %** (40) e **SINAL QUEDA
      PRESSAO HPA** (2). Menu **🌧 Sinais da estação** mostra o resumo. O app manda também a
      **previsão sazonal do NCEP CFSv2** (61 dias, média de 4 rodadas): a aba **PREVISAO 60 DIAS** junta os dias
-     dos modelos com o sazonal; sem sazonal na rodada, fica o da rodada anterior. Por dia: chuva, chance,
+     dos modelos com o sazonal; sem sazonal na rodada, fica o da rodada anterior. Com um **boletim da Rural Clima**
+     importado pelo app (`__boletim`, aba **BOLETIM**, um por fazenda), o RC-Model entra como mais um modelo nos
+     14 dias e cobre do 15º ao 45º dia no lugar do sazonal ("boletim (Rural Clima)"); o relatório das 18h avisa
+     veranico (7 dias ou mais sem chuva) e boletim velho. Por dia: chuva, chance,
      tempo, faixa mín–máx entre os modelos e quantos veem chuva, Tmin/Tmax, UR, vento, rajada, ET₀, radiação,
      sol e UV, até 14 dias. Se o pedido com modelos falhar, repete só com o melhor ajuste (anota no LOG). A
      previsão só avisa — não entra no balanço. Cada rodada também grava em **PREVISAO HISTORICO** o que

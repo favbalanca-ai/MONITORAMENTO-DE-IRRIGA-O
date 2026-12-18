@@ -4,6 +4,7 @@ import { diaAnterior } from "../motor/agregacao.ts";
 import { avisoChuva, chuvaPrevista, resumoPrevisao, type DiaPrevisao } from "../motor/previsao.ts";
 import type { ResumoCiclo } from "../motor/ciclo.ts";
 import type { BalancoReservatorio } from "../motor/reservatorio.ts";
+import type { ResumoBoletim } from "../motor/boletim.ts";
 
 /** Número no formato brasileiro (1.234,5) sem depender do Intl — o Apps Script nem sempre tem pt-BR. */
 function br_(x: number, casas: number): string {
@@ -166,6 +167,15 @@ export function alertasSemRepetir(x: Pick<LinhaBalanco, "alertas" | "decisao" | 
     !(comPlano && (/^Déficit maior do que uma volta repõe/.test(a) || /só acompanha, o déficit não baixa/.test(a))));
 }
 
+/** Linhas do boletim em PDF (Rural Clima) no relatório: veranico e chuva dos próximos 15/45 dias. */
+export function linhasBoletim(b: ResumoBoletim | null | undefined): string[] {
+  if (!b || !b.diasRestantes) return [];
+  const l: string[] = [];
+  if (b.veranico) l.push(`📄 Boletim ${br(b.rodada)} (${b.cidade}): ${b.veranico.emCurso ? "veranico em curso, " : ""}${b.veranico.dias} dias sem chuva de ${br(b.veranico.de)} a ${br(b.veranico.ate)}.`);
+  l.push(`📄 Boletim ${br(b.rodada)}${b.veranico ? "" : ` (${b.cidade})`}: ${n0(b.chuva15Mm)} mm em 15 dias · ${n0(b.chuvaMm)} mm até ${br(b.ate!)}${b.velho ? ` · ⚠️ rodada com ${b.idadeDias} dias, importe o boletim novo` : ""}.`);
+  return l;
+}
+
 export function montarMensagem(
   data: DataISO,
   clima: ClimaRelatorio,
@@ -173,6 +183,7 @@ export function montarMensagem(
   previsao: DiaPrevisao[] = [],
   nomeFazenda = "",
   reservatorios: BalancoReservatorio[] = [],
+  boletim: ResumoBoletim | null = null,
 ): { assunto: string; texto: string } {
   const irrigar = itens.filter((i) => i.linha?.decisao === "IRRIGAR").length;
   const assunto = `Manejo ${br(data)}${nomeFazenda ? ` · ${nomeFazenda}` : ""}: ${irrigar ? `irrigar ${irrigar} pivô(s)` : "nenhum pivô para irrigar"}`;
@@ -206,6 +217,7 @@ export function montarMensagem(
     const r7 = resumoPrevisao(previsao, data, 7);
     if (r7.et0Mm !== null && r7.dias >= 3) l.push(`   ${r7.dias} dias: chuva ${n1(r7.chuvaMm)} mm · ET₀ ${n1(r7.et0Mm)} mm · saldo ${r7.saldoMm! >= 0 ? "+" : ""}${n1(r7.saldoMm!)} mm`);
   }
+  l.push(...linhasBoletim(boletim));
   for (const b of reservatorios) { l.push(""); l.push(...linhasReservatorio(b)); }
 
   for (const it of itens) {
@@ -272,6 +284,7 @@ export function montarMensagemHtml(
   linkApp = "",
   nomeFazenda = "",
   reservatorios: BalancoReservatorio[] = [],
+  boletim: ResumoBoletim | null = null,
 ): string {
   const rs = resumoDoDia(itens);
   const prox = previsao.filter((d) => d.data > data).slice(0, 3);
@@ -296,6 +309,7 @@ export function montarMensagemHtml(
   if (sa1 && sa1.probModelosPct !== null && prox[0]!.probPct !== null) html += `<br><span style="color:#64757d">Sinal da estação: ${h(textoSinalAplicado(sa1))} → chance de amanhã ${n0(sa1.probModelosPct)}% → <b>${n0(prox[0]!.probPct)}%</b></span>`;
   const r7 = resumoPrevisao(previsao, data, 7);
   if (r7.et0Mm !== null && r7.dias >= 3) html += `<br><span style="color:#64757d">${r7.dias} dias: chuva ${n1(r7.chuvaMm)} mm · ET₀ ${n1(r7.et0Mm)} mm · saldo ${r7.saldoMm! >= 0 ? "+" : ""}${n1(r7.saldoMm!)} mm</span>`;
+  for (const lb of linhasBoletim(boletim)) html += `<br><span style="${/sem chuva/.test(lb) ? "color:#b7791f;font-weight:600" : "color:#64757d"}">${h(lb)}</span>`;
   html += `</div>`;
   for (const b of reservatorios) {
     const cor = SEM_COR[b.semaforo];

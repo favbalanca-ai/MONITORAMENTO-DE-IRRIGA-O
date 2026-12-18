@@ -1163,3 +1163,65 @@ test("sinais da estação: vento de oeste e pressão caindo viram aba SINAIS EST
   // menu: resumo sem erro
   amb.chamar("menuSinais");
 });
+
+test("boletim de previsão (__boletim): entra na aba BOLETIM, na previsão guardada, nos 60 dias e no relatório", () => {
+  const amb = pronto();
+  const om = JSON.parse(readFileSync(new URL("./fixtures/previsao_openmeteo_modelos.json", import.meta.url), "utf8"));
+  const sazonal = JSON.parse(readFileSync(new URL("./fixtures/previsao_sazonal.json", import.meta.url), "utf8"));
+  amb.respostaHttp = () => ({ code: 429, corpo: {} });
+  const op = entrar(amb, "jose", "4321").token;   // operador também pode: é só previsão
+  assert.equal(amb.post({ s: op, __previsaoDados: { fazenda: "agua viva", diario: om, sazonal } }).ok, true);
+  // 45 dias a partir da rodada (06/02): chove até 09/02, seca de 10 a 25/02 (16 dias), volta a chover
+  const dias = [];
+  for (let i = 0; i < 45; i++) {
+    const data = new Date(Date.parse("2026-02-06T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
+    const seco = data >= "2026-02-10" && data <= "2026-02-25";
+    dias.push({ data, chuvaMm: seco ? 0 : 8, tmin: 20, tmax: seco ? 36 : 30 });
+  }
+  const r = amb.post({ s: op, __boletim: { fazenda: "agua viva", fonte: "Rural Clima", cidade: "Chapada Gaucha - MG", rodada: "2026-02-06", dias } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.boletim.resumo.veranico.dias, 16);
+  assert.equal(r.boletim.resumo.veranico.de, "2026-02-10");
+  assert.equal(r.boletim.resumo.velho, false);
+  // aba BOLETIM: uma linha por dia, só desta fazenda
+  const linhasB = amb.aba("BOLETIM").objetos();
+  assert.equal(linhasB.length, 45);
+  assert.equal(linhasB[0]!["Cidade"], "Chapada Gaucha - MG");
+  assert.equal(linhasB[0]!["Por"], "José");
+  // a previsão guardada já recebeu o boletim: mais um modelo nos 14 dias, fonte nova, resumo para o app
+  const d = amb.get({ acao: "dados", s: op });
+  assert.ok(d.previsao.fontes.includes("boletim Rural Clima 06/02/2026"), d.previsao.fontes.join(","));
+  const dia9 = d.previsao.dias.find((x: { data: string }) => x.data === "2026-02-09");
+  assert.equal(dia9.faixaChuva.modelos, 7);
+  assert.ok(dia9.modelos.some((m: { nome: string }) => m.nome === "RC-Model (boletim)"));
+  assert.equal(d.previsao.boletim.cidade, "Chapada Gaucha - MG");
+  assert.equal(d.previsao.boletim.resumo.veranico.ate, "2026-02-25");
+  assert.equal(d.previsao.boletim.dias.length, 45);
+  // 60 dias: modelos (09 a 14/02), boletim (15/02 a 22/03), depois o sazonal
+  const l60 = amb.aba("PREVISAO 60 DIAS").objetos();
+  assert.equal(l60.length, 60);
+  assert.equal(l60[5]!["Fonte"], "modelos");
+  assert.equal(l60[6]!["Fonte"], "boletim (Rural Clima)");
+  assert.equal(String(l60[6]!["Data"]).slice(0, 10), "2026-02-15");
+  assert.equal(l60[41]!["Fonte"], "boletim (Rural Clima)");
+  assert.equal(l60[42]!["Fonte"], "sazonal (CFSv2)");
+  // relatório das 18h avisa o veranico
+  const texto = amb.chamar<{ texto: string }>("calcular_", "2026-02-08").texto;
+  assert.match(texto, /📄 Boletim 06\/02 \(Chapada Gaucha - MG\): 16 dias sem chuva de 10\/02 a 25\/02\./);
+  assert.match(texto, /📄 Boletim 06\/02: .* mm em 15 dias/);
+  // rodada seguinte da previsão: o boletim continua valendo (lido da aba)
+  amb.agoraMs! += 3 * 3600_000;
+  assert.equal(amb.post({ s: op, __previsaoDados: { fazenda: "agua viva", diario: om, sazonal } }).ok, true);
+  const d2 = amb.get({ acao: "dados", s: op });
+  assert.equal(d2.previsao.boletim.rodada, "2026-02-06");
+  assert.equal(amb.aba("PREVISAO 60 DIAS").objetos()[6]!["Fonte"], "boletim (Rural Clima)");
+  // boletim novo substitui o antigo da mesma fazenda
+  const r2 = amb.post({ s: op, __boletim: { fazenda: "agua viva", cidade: "Buritis - MG", rodada: "2026-02-08", dias: dias.slice(2).map((x) => ({ ...x, chuvaMm: 5 })) } });
+  assert.equal(r2.ok, true, JSON.stringify(r2));
+  assert.equal(amb.aba("BOLETIM").objetos().length, 43);
+  assert.equal(amb.get({ acao: "dados", s: op }).previsao.boletim.resumo.veranico, null);
+  // recusas
+  assert.match(amb.post({ s: op, __boletim: { fazenda: "outra", cidade: "X", rodada: "2026-02-06", dias } }).erro, /Fazenda não encontrada/);
+  assert.match(amb.post({ s: op, __boletim: { fazenda: "agua viva", cidade: "X", rodada: "2026-02-06", dias: [] } }).erro, /sem dias/);
+  assert.match(amb.post({ s: op, __boletim: { fazenda: "agua viva", cidade: "X", rodada: "06/02/2026", dias } }).erro, /rodada/);
+});

@@ -27,6 +27,7 @@ export const ARQUIVOS = [
   "src/motor/sinais.ts",
   "src/motor/ciclo.ts",
   "src/motor/reservatorio.ts",
+  "src/motor/boletim.ts",
   "src/push/p256.ts",
   "src/push/vapid.ts",
   "src/coletor/ecowitt.ts",

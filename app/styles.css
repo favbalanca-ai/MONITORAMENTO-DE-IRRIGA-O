@@ -698,3 +698,19 @@ body[data-view="login"] .sidebar,body[data-view="login"] .topbar{display:none!im
 .prev-rodape{margin-top:8px;font-size:12px}
 .prev-sinal em{font-style:normal;color:var(--muted)}
 .sinal-marca{font-style:normal;font-size:10px;margin-left:2px}
+
+/* Boletim Rural Clima (tela Clima) */
+.bol-status{margin-top:8px;font-size:12.5px;min-height:0}.bol-status:empty{display:none}.bol-status.erro{color:var(--red)}
+.bol-escolha{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.bol-escolha select{flex:1 1 200px;min-width:0}
+.bol-nota{margin-top:8px;font-size:12px}
+.bol-velho{color:var(--amber,#b7791f) !important}
+.bol-grafico{margin-top:10px}.bol-grafico svg{width:100%;height:auto;display:block}
+.bol-chuva{fill:var(--blue)}.bol-chuva.passado{opacity:.4}
+.bol-base{stroke:var(--line,#d7dde2);stroke-width:1}
+.bol-tmax{fill:none;stroke:#f0a042;stroke-width:2;stroke-linejoin:round}
+.bol-tmin{fill:none;stroke:#4fc9db;stroke-width:2;stroke-linejoin:round}
+.bol-hoje{stroke:var(--red);stroke-width:1.5;stroke-dasharray:4 3}
+.bol-eixo{font-size:11px;fill:var(--muted)}
+.gfx-legenda .leg-bol-chuva::before{width:10px;height:10px;border-radius:2px;background:var(--blue)}
+.gfx-legenda .leg-bol-tmax::before,.gfx-legenda .leg-bol-tmin::before{width:16px;height:2px;border-radius:2px}
+.gfx-legenda .leg-bol-tmax::before{background:#f0a042}.gfx-legenda .leg-bol-tmin::before{background:#4fc9db}
