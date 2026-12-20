@@ -1009,6 +1009,22 @@ function calcularFazenda_(cfg, areas, dia, previsao, irrig, umid, reservatorios,
     var p = diasPrev.filter(function (x) { return x.data === d.data && x.et0Mm !== null && x.et0Mm !== undefined; })[0];
     if (p) d.et0Externa = p.et0Mm;
   });
+  // ...e a chuva desse dia (antes ficava 0 mm): do INMET do município, se o dia foi bem medido, senão da chuva
+  // passada do Open-Meteo. Se a estação mediu parte do dia e deu mais, fica o dela.
+  var inmetDias = lerClimaInmet_(cfg);
+  clima.forEach(function (d) {
+    if (d.n >= Motor.MIN_LEITURAS) return;
+    var mm = null, fonte = "";
+    var im = inmetDias.filter(function (x) { return x.data === d.data && x.horas >= 20 && x.chuvaMm !== null; })[0];
+    if (im) { mm = im.chuvaMm; fonte = "INMET"; }
+    else {
+      var pc = diasPrev.filter(function (x) { return x.data === d.data && x.chuvaMm !== null && x.chuvaMm !== undefined; })[0];
+      if (pc) { mm = pc.chuvaMm; fonte = "Open-Meteo"; }
+    }
+    if (mm === null || mm <= d.chuva) return;
+    d.chuva = mm; d.chuvaFonte = fonte;
+    d.estimados = (d.estimados || []).concat(["chuva (" + fonte + ")"]);
+  });
   var et0De = function (d) { return d.et0Externa !== undefined ? d.et0Externa : Motor.et0PenmanMonteith(d, estacao); };
   var et0PorDia = new Map(clima.map(function (d) { return [d.data, et0De(d)]; }));
   var et0PorDiaCiclo = new Map(climaCiclo.map(function (d) { return [d.data, et0De(d)]; }));
@@ -2277,7 +2293,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-28";
+var VERSAO_SERVIDOR = "2026.10.16-29";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;

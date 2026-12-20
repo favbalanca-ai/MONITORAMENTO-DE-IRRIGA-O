@@ -64,7 +64,9 @@ Tudo roda no Google, sem servidor nem PC ligado: a planilha guarda os dados e o 
      "Estação INMET (código, ex.: A036)" na aba FAZENDAS; o menu **🌧 Estações INMET próximas** lista as 5
      estações automáticas mais perto de cada fazenda (apitempo.inmet.gov.br) e **🌧 Baixar medições do INMET**
      grava chuva, Tmax e Tmin por dia local na aba **CLIMA INMET** (40 dias; a rodada da previsão baixa sozinha uma
-     vez por dia). No placar, a estação da fazenda manda e o INMET preenche os dias em que ela falhou; o app mostra
+     vez por dia). **No balanço**, um dia em que a estação não mediu (menos de 100 leituras) recebe a chuva do INMET
+     (dia com 20 h ou mais medidas) ou, sem ela, a chuva passada do Open‑Meteo guardada na previsão, com o aviso
+     "Chuva de X mm veio do INMET"; antes esse dia entrava com 0 mm. No placar, a estação da fazenda manda e o INMET preenche os dias em que ela falhou; o app mostra
      a tabela "Chuva confirmada pelo INMET" (fazenda × INMET, últimos 7 dias). **Sinais da estação** (saber local:
      vento de oeste e pressão caindo avisam chuva; vento do norte, NNW a NNE, avisa seca): a cada rodada, `atualizarSinais_` resume por dia as leituras
      ao vivo (direção do vento e pressão ficam no JSON de extras) na aba **SINAIS ESTACAO** — % do dia com vento de

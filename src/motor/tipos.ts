@@ -35,6 +35,8 @@ export interface DiaClima {
   rad: number;
   /** Chuva na janela (mm). */
   chuva: number;
+  /** De onde veio a chuva quando a estação não mediu o dia ("INMET", "Open-Meteo"). */
+  chuvaFonte?: string;
   /** ET₀ de fora (Open-Meteo) para o dia em que a estação não teve leituras suficientes (mm). */
   et0Externa?: number;
   /** Leituras na janela, em equivalentes de 10 min (144 = dia completo). */
