@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-46';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-47';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -746,8 +746,12 @@ function barraAgua(p) {
   const a = limAfd, b = Math.max(limAfd, limMin), c = 96;
   const zona = p.decisao === 'IRRIGAR' ? (p.deficit >= p.afd ? 'deficit' : 'irrigar') : pct >= c ? 'saturado' : p.deficit >= p.afd ? 'deficit' : 'adequado';
   const nome = { deficit: 'déficit', irrigar: 'irrigar', adequado: 'adequado', saturado: 'saturado' }[zona];
+  // marcas em mm em cima da barra: 0 (murcha) à esquerda, CAD à direita e o risco da AFD onde ela cai; perto das pontas o rótulo encosta nelas
+  const posAfd = a < 18 ? 'perto-esq' : a > 80 ? 'perto-dir' : '';
   return '<div class="agua" title="Água disponível no solo: ' + br(pct, 0) + '% da CAD de ' + br(cad, 1) + ' mm">' +
+    '<div class="agua-marcas"><span class="m-esq">murcha 0</span><span class="m-afd ' + posAfd + '" style="left:' + a.toFixed(1) + '%">AFD ' + br(p.afd, 0) + ' mm</span><span class="m-dir">CAD ' + br(cad, 0) + ' mm</span></div>' +
     '<div class="agua-trilho" style="background:linear-gradient(90deg,var(--red) 0 ' + a.toFixed(1) + '%,var(--amber) ' + a.toFixed(1) + '% ' + b.toFixed(1) + '%,var(--green) ' + b.toFixed(1) + '% ' + c + '%,var(--blue) ' + c + '% 100%)">' +
+    '<i class="agua-tick" style="left:' + a.toFixed(1) + '%"></i>' + (b > a + 1 ? '<i class="agua-tick fina" style="left:' + b.toFixed(1) + '%"></i>' : '') +
     '<i class="agua-seta" style="left:' + pct.toFixed(1) + '%"></i></div>' +
     '<div class="agua-rotulo"><span><b>' + br(pct, 0) + '%</b> <em class="zona zona-' + zona + '">' + nome + '</em></span><span class="muted">Déficit <b>' + br(p.deficit, 1) + ' mm</b> · AFD ' + br(p.afd, 1) + (p.laminaMinimaMm != null ? ' · mín. ' + br(p.laminaMinimaMm, 0) : '') + ' mm</span></div></div>';
 }

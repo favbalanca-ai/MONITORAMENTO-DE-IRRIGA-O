@@ -14,7 +14,8 @@ feitos sem internet.
   estimado. Os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, barra e uma linha-resumo; o
   toque abre o resto e o app lembra quais ficaram abertos. No cabeçalho de cada pivô: a linha do **ciclo** (dia do
   ciclo / total, quantos faltam), a **água no solo em %** da CAD com quatro faixas (vermelho = déficit passou da AFD,
-  amarelo = pede irrigação, verde = adequado, azul = quase cheio) e a seta onde o pivô está, e a **faixa de 5 dias**
+  amarelo = pede irrigação, verde = adequado, azul = quase cheio), as marcas em mm (0 = murcha à esquerda, **CAD** à
+  direita, risco da **AFD** onde ela cai) e a seta onde o pivô está, e a **faixa de 5 dias**
   (hoje + 4 dias): ✓ aguenta (déficit em mm), 💧 irrigar (lâmina) ou 🌧 chuva prevista que segura (mm e chance).
   A faixa usa a conta "com chuva" da projeção: desconta a chuva prevista quando a chance é ≥ 50 % e o volume passa
   da chuva mínima, assume que a irrigação pedida hoje foi feita e que cada dia 💧 repõe o déficit. A frase embaixo

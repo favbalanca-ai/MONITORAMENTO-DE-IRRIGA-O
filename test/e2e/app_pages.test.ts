@@ -136,6 +136,10 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   // o selo IRRIGAR e a barra d'água já dizem que o déficit passou da AFD: nem contador "1 alerta" nem caixa amarela repetindo
   assert.doesNotMatch(fechado, /\d alertas?/);
   assert.match(fechado, /\d+%\s+(déficit|irrigar|adequado|saturado)\s+Déficit 2\d,\d mm · AFD/);
+  // a barra d'água traz as marcas em mm: 0 (murcha), AFD no lugar certo e CAD na ponta direita
+  assert.match(fechado, /murcha 0\s+AFD 42 mm\s+CAD 70 mm/);
+  const posAfd = await page.locator(".card.pivo .m-afd").first().evaluate((el) => parseFloat((el as HTMLElement).style.left));
+  assert.ok(posAfd > 35 && posAfd < 45, "AFD de 42 mm numa CAD de 70 cai em 40% da barra: " + posAfd);
   assert.equal(await page.locator(".card.pivo").first().locator(".faixa-dias").count(), 0, "sem previsão ainda, sem faixa de dias");
   await abrirCards(page);
   const card = await page.locator(".card.pivo").first().innerText();

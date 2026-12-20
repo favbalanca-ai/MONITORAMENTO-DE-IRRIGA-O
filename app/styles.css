@@ -140,7 +140,14 @@ h1,h2,h3{letter-spacing:-.01em}
 .ciclo-linha .ciclo-tr i{display:block;height:100%;background:var(--green)}
 .ciclo-linha b{color:var(--ink)}
 .agua{margin-top:10px}
+.agua-marcas{position:relative;height:15px;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.agua-marcas span{position:absolute;top:0;line-height:15px}
+.agua-marcas .m-esq{left:0}.agua-marcas .m-dir{right:0}
+.agua-marcas .m-afd{transform:translateX(-50%);color:var(--ink);font-weight:600}
+.agua-marcas .m-afd.perto-esq{transform:none;margin-left:6px}.agua-marcas .m-afd.perto-dir{transform:translateX(-100%);margin-left:-6px}
 .agua-trilho{position:relative;height:10px;border-radius:5px}
+.agua-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);transform:translateX(-50%);border-radius:1px;opacity:.8}
+.agua-tick.fina{width:1px;opacity:.45}
 .agua-seta{position:absolute;top:11px;width:0;height:0;border:6px solid transparent;border-bottom:8px solid var(--ink);transform:translateX(-50%)}
 .agua-rotulo{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
 .agua-rotulo>span:first-child b{font-size:20px;color:var(--ink)}
