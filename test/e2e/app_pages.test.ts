@@ -127,26 +127,29 @@ test("primeiro uso: endereço, login e a decisão do dia", async () => {
   await page.fill("#lg-pin", "1234");
   await page.locator("#f-login button[type=submit]").click();
   await page.locator(".badge.irrigar").first().waitFor();
-  // recolhido: só cabeçalho, barra e uma linha-resumo; o toque abre
+  // recolhido: só cabeçalho, ciclo e a linha "Hoje"; o toque abre
   const fechado = await page.locator(".card.pivo").first().innerText();
-  assert.match(fechado, /Percentímetro \d+% · volta/);
+  assert.match(fechado, /Hoje: irrigar 2\d mm · percentímetro \d+% · volta \d+h\d\d · 3 voltas · R\$ \d/);
   assert.doesNotMatch(fechado, /PERCENTÍMETRO\s+\d+%/);
-  // no cabeçalho: ciclo (dia/total), água no solo em % com a faixa, e a faixa de 5 dias (hoje 💧 + 4 dias projetados)
   assert.match(fechado, /Ciclo\s+75\/120 · faltam 45 d/);
-  // o selo IRRIGAR e a barra d'água já dizem que o déficit passou da AFD: nem contador "1 alerta" nem caixa amarela repetindo
+  // o selo IRRIGAR já diz que o déficit passou da AFD: nem contador "1 alerta" nem caixa amarela repetindo
   assert.doesNotMatch(fechado, /\d alertas?/);
-  assert.match(fechado, /\d+%\s+(déficit|irrigar|adequado|saturado)\s+Déficit 2\d,\d mm · AFD/);
-  // a barra d'água traz as marcas em mm: 0 (murcha), AFD no lugar certo e CAD na ponta direita
-  assert.match(fechado, /murcha 0\s+AFD 42 mm\s+CAD 70 mm/);
-  const posAfd = await page.locator(".card.pivo .m-afd").first().evaluate((el) => parseFloat((el as HTMLElement).style.left));
-  assert.ok(posAfd > 35 && posAfd < 45, "AFD de 42 mm numa CAD de 70 cai em 40% da barra: " + posAfd);
+  // a barra d'água saiu da frente: fica em Detalhes (o % da CAD não aparece no cartão recolhido)
+  assert.doesNotMatch(fechado, /\d+%\s+(déficit|irrigar|adequado|saturado)/);
   assert.equal(await page.locator(".card.pivo").first().locator(".faixa-dias").count(), 0, "sem previsão ainda, sem faixa de dias");
   await abrirCards(page);
   const card = await page.locator(".card.pivo").first().innerText();
   assert.match(card, /Pivô 2/);
   assert.match(card, /Soja\s+R3\s+75 DAS/);
-  assert.match(card, /Déficit 2\d,\d mm/);
+  assert.match(card, /Recomendação de hoje: 2\d,\d mm líquidos/);
   assert.match(card, /PERCENTÍMETRO\s+\d+%/i);
+  // linha do solo em números: CC, PMP, raiz de hoje, CAD, AFD, déficit e lâmina mínima
+  assert.match(card, /CC \d+%\s+PMP \d+%\s+Raiz \d+ cm\s+CAD 70 mm\s+AFD 42 mm\s+Déficit 2\d,\d mm\s+Mín\. 5 mm/);
+  // a barra d'água (dentro de Detalhes) traz as marcas em mm: murcha 0, AFD no lugar certo e CAD na ponta direita
+  const barra = await page.locator(".card.pivo .agua").first().evaluate((el) => (el as HTMLElement).textContent || "");
+  assert.match(barra, /murcha 0\s*AFD 42 mm\s*CAD 70 mm/);
+  const posAfd = await page.locator(".card.pivo .m-afd").first().evaluate((el) => parseFloat((el as HTMLElement).style.left));
+  assert.ok(posAfd > 35 && posAfd < 45, "AFD de 42 mm numa CAD de 70 cai em 40% da barra: " + posAfd);
   // 27,6 mm de déficit = 32,4 brutos: não cabe numa volta de 36 h → plano de 3 voltas, e o pivô vence o consumo
   assert.match(card, /Plano: 3 voltas de 10,8 mm a 51%/);
   assert.match(card, /déficit zera em ≈ \d+ dias rodando direto/);
@@ -704,18 +707,24 @@ test("previsão na tela Hoje e semáforo no cartão do pivô", async () => {
   assert.equal(await page.getByText(/avalie adiar a irrigação/).count(), 0);
   await page.getByText(/Ao fim da volta o déficit chega a ≈/).waitFor();
   assert.equal(await page.locator(".card.sem-ruim").count(), 1);
+  // IRRIGAR com previsão: a fileira traz o cenário "se não irrigar hoje", com o déficit crescendo dia a dia
+  const cen = await page.locator(".card.pivo").first().locator(".faixa-frase.cenario").innerText();
+  assert.match(cen, /Se não irrigar hoje: seg \d+ mm · ter \d+ mm · qua \d+ mm\./);
+  const mms = cen.match(/(\d+) mm/g)!.map((x) => parseInt(x));
+  assert.ok(mms[0]! < mms[1]! && mms[1]! < mms[2]!, "déficit sobe sem irrigar: " + cen);
   // irrigando bastante hoje, a decisão vira NÃO IRRIGAR e aparece a próxima irrigação prevista
   amb.post({ __login: { login: "jose", pin: "4321" } });
   const s = amb.post({ __login: { login: "jose", pin: "4321" } }).token;
   amb.post({ s, __lancamento: { id: "E2e1", tipo: "irrigacao", pivo: "Pivô 2", data: "2026-02-08", mm: "27" } });
   await page.getByRole("button", { name: /Recalcular/ }).click();
-  await page.getByText(/Próxima irrigação prevista \d\d\/\d\d \(em \d+ d, sem chuva\)/).waitFor();
+  await page.getByText(/Hoje: não irriga · déficit \d+,\d mm \(mín\. 5\) · próxima \w{3} \d\d\/\d\d/).waitFor();
   // sem irrigar hoje: a faixa começa em ✓ e a chuva de 09/02 (12,4 mm, chance alta) aparece como 🌧 e entra na frase
   assert.match(await page.locator(".card.pivo").first().locator(".faixa-dias .dia.hoje").innerText(), /dom 8\s+✓\s+\d+ mm/i);   // o dia vem em maiúsculas pelo CSS
   assert.match(await page.locator(".card.pivo").first().locator(".faixa-dias .dia.chuva").first().innerText(), /seg 9\s+🌧 12\s+\d+%/i);
-  assert.match(await page.locator(".card.pivo").first().locator(".faixa-frase").innerText(), /chuva de seg/);
+  assert.match(await page.locator(".card.pivo").first().locator(".faixa-frase").first().innerText(), /chuva de seg/);
+  // com déficit abaixo de 2 mm não faz sentido o cenário "irrigando hoje": a frase não aparece
+  assert.equal(await page.locator(".card.pivo").first().locator(".faixa-frase.cenario").count(), 0);
   await abrirCards(page);
-  await page.getByText(/Próxima irrigação prevista: \d\d\/\d\d \(em \d+ dias?, sem chuva\)/).waitFor();
   await page.getByText("Detalhes").first().click();
   await page.getByText(/Déficit previsto \(sem chuva\):/).waitFor();
   // cartão "Próximos dias": tempo, faixa dos modelos e a tabela com os 14 dias + comparação modelo a modelo

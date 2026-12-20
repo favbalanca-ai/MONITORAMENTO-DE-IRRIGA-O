@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-47';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-48';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -780,7 +780,7 @@ function faixaDias(p) {
     else if (d.acao === 'chuva') tiles.push('<div class="dia chuva" title="' + tt + '">' + rot(d.data) + '<b>🌧 ' + br(d.chuvaMm, 0) + '</b><em>' + (d.probPct != null ? br(d.probPct, 0) + '%' : 'chuva') + '</em></div>');
     else tiles.push('<div class="dia ok" title="' + tt + '">' + rot(d.data) + '<b>✓</b><em>' + br(d.deficitComChuva, 0) + ' mm' + (d.chuvaMm >= 1 ? ' 🌧' : '') + '</em></div>');
   });
-  return '<div class="faixa-dias">' + tiles.join('') + '</div>' + fraseFaixa(p, pj) +
+  return '<div class="faixa-dias">' + tiles.join('') + '</div>' + fraseFaixa(p, pj) + fraseCenario(p, pj) +
     (pj.antiga ? '<p class="muted" style="margin-top:4px">Planilha antiga: a faixa não conta a chuva prevista. Cole o Code.gs/Motor.gs novos.</p>' : '');
 }
 /** Frase embaixo da faixa: quando vai precisar, com e sem a chuva prevista. */
@@ -839,6 +839,25 @@ function lancadoPelaMedicao(nome, dataMed) {
   return fila().some((x) => x.op === 'lancar' && x.d.tipo === 'irrigacao' && x.d.pivo === nome && (x.d.obs || '').indexOf(marca) >= 0) ||
     lancs().some((l) => l.tipo === 'irrigacao' && l.pivo === nome && String((l.valores || [])[1] || '').indexOf(marca) >= 0);
 }
+/** Solo do pivô numa linha: CC, PMP, raiz de hoje, CAD, AFD e déficit — tudo em números, sem barra. */
+function linhaSolo(p) {
+  const c = pivosCadastro().find((x) => x.nome === p.nome) || {};
+  const cc = numBR(c.cc), pmp = numBR(c.pmp);
+  const temSolo = cc != null && pmp != null && cc > pmp;
+  const raiz = temSolo && p.cad > 0 ? p.cad / ((cc - pmp) / 10) : null;
+  return '<div class="solo-linha">' + (temSolo ? '<span>CC <b>' + br(cc, 0) + '%</b></span><span>PMP <b>' + br(pmp, 0) + '%</b></span>' : '') +
+    (raiz ? '<span>Raiz <b>' + br(raiz, 0) + ' cm</b></span>' : '') + '<span>CAD <b>' + br(p.cad, 0) + ' mm</b></span><span>AFD <b>' + br(p.afd, 0) + ' mm</b></span>' +
+    '<span>Déficit <b>' + br(p.deficit, 1) + ' mm</b></span>' + (p.laminaMinimaMm != null ? '<span>Mín. <b>' + br(p.laminaMinimaMm, 0) + ' mm</b></span>' : '') + '</div>';
+}
+/** O outro cenário, em uma frase: se não irrigar hoje, quanto cada dia vai pedir (déficit sem irrigação e sem chuva); se irrigar hoje, quanto cai. */
+function fraseCenario(p, pj) {
+  if (!pj || !pj.dias || !pj.dias.length) return '';
+  const ds = pj.dias.slice(0, 3);
+  const dia = (iso) => esc(diaSemana(iso));
+  if (p.decisao === 'IRRIGAR') return '<p class="faixa-frase cenario">Se <b>não</b> irrigar hoje: ' + ds.map((d) => dia(d.data) + ' <b>' + br(d.deficit, 0) + ' mm</b>').join(' · ') + '.</p>';
+  if (p.decisao !== 'NÃO IRRIGAR' || !(p.deficit >= 2)) return '';
+  return '<p class="faixa-frase cenario">Irrigando hoje (' + br(p.deficit, 1) + ' mm): ' + ds.map((d) => dia(d.data) + ' <b>' + br(Math.max(0, d.deficit - p.deficit), 0) + ' mm</b>').join(' · ') + '.</p>';
+}
 /** A última medição de umidade achou o solo bem diferente da conta: mostra a diferença e, se estava mais úmido, deixa lançar a irrigação que faltou. */
 function blocoMedicao(p) {
   const m = p.ultimaMedicao;
@@ -865,14 +884,12 @@ function cardPivo(p, ordem) {
   let principal = '';
   if (p.decisao === 'IRRIGAR') {
     principal = p.rec
-      ? '<div class="kpis"><div><small>Percentímetro</small><b>' + br(p.rec.percentimetroPct, 0) + '%</b></div><div><small>Volta</small><b>' + horas(p.rec.tempoVoltaH) + '</b></div>' +
+      ? '<p class="rec-titulo">Recomendação de hoje: <b>' + br(p.deficit, 1) + ' mm</b> líquidos</p><div class="kpis"><div><small>Percentímetro</small><b>' + br(p.rec.percentimetroPct, 0) + '%</b></div><div><small>Volta</small><b>' + horas(p.rec.tempoVoltaH) + '</b></div>' +
         '<div><small>Lâmina bruta</small><b>' + br(p.rec.laminaBrutaMm, 1) + '</b><em>mm</em></div><div><small>' + (p.rec.ponta ? 'Ligar às ' + esc(p.rec.ponta.inicioSugerido) : 'Energia') + '</small><b>R$ ' + br(p.rec.custoRs, 0) + '</b><em>' + br(p.rec.energiaKwh, 0) + ' kWh' +
         (p.rec.ponta ? ' · na ponta R$ ' + br(p.rec.ponta.custoPiorRs, 0) : '') + '</em></div></div>' +
         (pj && pj.deficitFimVoltaMm != null ? '<p class="muted" style="margin-top:6px">Ao fim da volta o déficit chega a ≈ <b>' + br(pj.deficitFimVoltaMm, 1) + ' mm</b>' + (p.rec.limitado && !p.rec.voltas ? ' · uma volta não repõe tudo' : '') + '.</p>' : '') +
         blocoPlano(p.rec) + blocoLancei(p)
       : '<p class="muted" style="margin-top:8px">Cadastre o equipamento do pivô para ver percentímetro, tempo e custo.</p>';
-  } else if (pj && pj.dias && pj.dias.length) {
-    principal = '<p class="prox">' + ico('calendario') + ' ' + (pj.proximaIrrigacao ? 'Próxima irrigação prevista: <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' dia' + (pj.emDias === 1 ? '' : 's') + ', sem chuva)' : 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias (sem chuva)') + '</p>';
   }
   // o que o cartão já diz não vira alerta de novo: déficit acima da AFD (selo IRRIGAR + barra d'água) e, quando o bloco
   // Plano aparece, as voltas e a capacidade do pivô; "Só N leituras"/"Clima estimado" ficam só no histórico
@@ -886,15 +903,16 @@ function cardPivo(p, ordem) {
   const avisos = (p.avisoChuva ? '<ul class="alertas"><li>' + ico('chuva') + ' ' + esc(p.avisoChuva) + '</li></ul>' : '') +
     (naFrente.length ? '<ul class="alertas">' + naFrente.map((a) => '<li>' + ico('alerta') + ' ' + esc(a) + '</li>').join('') + '</ul>' : '');
   const linha = p.decisao === 'IRRIGAR'
-    ? (p.rec ? 'Percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> · volta <b>' + horas(p.rec.tempoVoltaH) + '</b> · ' + br(p.rec.laminaBrutaMm, 1) + ' mm' + (p.rec.voltas > 1 ? ' · <b>' + p.rec.voltas + ' voltas</b> · R$ ' + br(p.rec.custoTotalRs, 0) + ' no total' : ' · R$ ' + br(p.rec.custoRs, 0)) + (p.rec.ponta ? ' · ligar às <b>' + esc(p.rec.ponta.inicioSugerido) + '</b>' : '') : 'Cadastre o equipamento pra ver percentímetro e custo')
-    : pj && pj.proximaIrrigacao ? 'Próxima irrigação prevista <b>' + esc(dataBr(pj.proximaIrrigacao)) + '</b> (em ' + pj.emDias + ' d, sem chuva)' : pj && pj.dias && pj.dias.length ? 'Sem irrigação prevista nos próximos ' + pj.dias.length + ' dias' : 'ETc ' + br(p.etc, 1) + ' mm · Kc ' + br(p.kc, 2);
+    ? 'Hoje: <b>irrigar ' + br(p.deficit, 0) + ' mm</b>' + (p.rec ? ' · percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> · volta <b>' + horas(p.rec.tempoVoltaH) + '</b>' + (p.rec.voltas > 1 ? ' · <b>' + p.rec.voltas + ' voltas</b> · R$ ' + br(p.rec.custoTotalRs, 0) : ' · R$ ' + br(p.rec.custoRs, 0)) : '')
+    : p.decisao === 'SEM DADOS' ? 'Hoje: <b>sem dados</b> da estação'
+    : 'Hoje: <b>não irriga</b> · déficit ' + br(p.deficit, 1) + ' mm' + (p.laminaMinimaMm != null ? ' (mín. ' + br(p.laminaMinimaMm, 0) + ')' : '') + (pj && pj.proximaIrrigacao ? ' · próxima <b>' + esc(diaSemana(pj.proximaIrrigacao)) + ' ' + esc(dataBr(pj.proximaIrrigacao)) + '</b>' : pj && pj.dias && pj.dias.length ? ' · nada nos próximos ' + pj.dias.length + ' dias' : '');
   const cab = '<div class="row"><div><h2>' + esc(p.nome) + '</h2><div class="tags"><span class="tag">' + esc(p.cultura) + '</span><span class="tag">' + esc(p.estadio) + '</span><span class="tag">' + esc(p.das) + ' DAS' +
     (p.emergenciaDias ? ' · ' + esc(p.dae) + ' DAE' : '') + '</span>' + (fim ? '<span class="tag tag-erro">ciclo encerrado</span>' : '') + (p.fonte ? '<span class="tag">' + ico('agua') + ' ' + esc(p.fonte) + '</span>' : '') + '</div></div>' +
     '<span class="badge ' + classeDec(p.decisao) + '">' + (ordem ? '<i class="ordem">' + ordem + 'º</i> ' : '') + SEM_ICONE[st] + ' ' + esc(p.decisao) + '</span></div>' +
-    linhaCiclo(p) + barraAgua(p) + faixaDias(p) +
+    linhaCiclo(p) + faixaDias(p) +
     '<p class="linha-resumo">' + linha + (p.avisoChuva ? ' · ' + ico('chuva') + ' chuva prevista' : '') + (naFrente.length ? ' · ' + ico('alerta') + ' ' + naFrente.length + ' alerta' + (naFrente.length > 1 ? 's' : '') : '') + '</p>';
-  const corpo = principal + blocoMed + avisos +
-    '<details class="det"><summary>Detalhes</summary>' +
+  const corpo = principal + linhaSolo(p) + blocoMed + avisos +
+    '<details class="det"><summary>Detalhes</summary>' + barraAgua(p) +
     (p.sensorSolo ? '<p class="muted" style="margin-top:8px">' + ico('solo') + ' Sensor de solo ' + p.sensorSolo.canal + ': <b>' + br(p.sensorSolo.umidadePct, 0) + '%</b>' + (p.sensorSolo.tempC != null ? ' · ' + br(p.sensorSolo.tempC, 1) + ' °C' : '') + ' <span class="muted">(' + esc(dataBr(p.sensorSolo.quando)) + ' ' + esc(String(p.sensorSolo.quando).slice(11, 16)) + ', só informativo)</span></p>' : '') +
     '<div class="chips"><span class="chip">ETc <b>' + br(p.etc, 1) + '</b> mm</span><span class="chip">Kc <b>' + br(p.kc, 2) + '</b></span><span class="chip">CAD <b>' + br(p.cad, 1) + '</b> mm</span>' +
     (p.irrigacao ? '<span class="chip">Irrigado <b>' + br(p.irrigacao, 1) + '</b> mm</span>' : '') + (p.rec && p.decisao === 'IRRIGAR' ? '<span class="chip">Energia <b>' + br(p.rec.energiaKwh, 0) + '</b> kWh</span>' : '') + '</div>' +

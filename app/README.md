@@ -11,13 +11,18 @@ feitos sem internet.
   os cartões dos pivôs vêm nessa ordem (irrigar → atenção → bom → sem dados, talhões por último) e os em IRRIGAR
   recebem 1º, 2º… no selo. Se a estação está há mais de **1 h sem mandar leitura** (ou nenhuma chegou ainda), o
   cartão-resumo mostra um aviso vermelho **Estação parada** com a hora da última leitura — o cálculo das 18h sai
-  estimado. Os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, barra e uma linha-resumo; o
-  toque abre o resto e o app lembra quais ficaram abertos. No cabeçalho de cada pivô: a linha do **ciclo** (dia do
-  ciclo / total, quantos faltam), a **água no solo em %** da CAD com quatro faixas (vermelho = déficit passou da AFD,
-  amarelo = pede irrigação, verde = adequado, azul = quase cheio), as marcas em mm (0 = murcha à esquerda, **CAD** à
-  direita, risco da **AFD** onde ela cai) e a seta onde o pivô está, e a **faixa de 5 dias**
+  estimado. Os cartões (piscinão, pivôs, talhões) ficam **recolhidos**: cabeçalho, ciclo, fileira de dias e a linha
+  **Hoje** ("Hoje: irrigar 25 mm · percentímetro 63% · volta 24h34 · R$ 676" ou "Hoje: não irriga · déficit 5,4 mm
+  (mín. 10) · próxima dom 20/12"); o toque abre o resto e o app lembra quais ficaram abertos. No cabeçalho de cada
+  pivô: a linha do **ciclo** (dia do ciclo / total, quantos faltam) e a **fileira de 5 dias**, no estilo data em
+  cima e bloco colorido embaixo
   (hoje + 4 dias): ✓ aguenta (déficit em mm), 💧 irrigar (lâmina) ou 🌧 chuva prevista que segura (mm e chance).
-  A faixa usa a conta "com chuva" da projeção: desconta a chuva prevista quando a chance é ≥ 50 % e o volume passa
+  Embaixo da fileira, o outro cenário em uma frase: num dia IRRIGAR, "Se não irrigar hoje: dom 14 mm · seg 24 mm ·
+  ter 34 mm" (o déficit crescendo); num dia NÃO IRRIGAR com déficit ≥ 2 mm, "Irrigando hoje (5,4 mm): dom 9 mm · seg
+  20 mm · ter 30 mm". Aberto, o cartão traz a **recomendação de hoje** (mm líquidos, percentímetro, volta, lâmina
+  bruta, custo), a **linha do solo** em números (CC, PMP, raiz de hoje, CAD, AFD, déficit, lâmina mínima) e, dentro de
+  Detalhes, a barra d'água em % da CAD com as marcas em mm.
+  A fileira usa a conta "com chuva" da projeção: desconta a chuva prevista quando a chance é ≥ 50 % e o volume passa
   da chuva mínima, assume que a irrigação pedida hoje foi feita e que cada dia 💧 repõe o déficit. A frase embaixo
   resume ("Com a chuva de seg, aguenta até qua 11/02. Sem ela, irriga seg 09/02."); a decisão oficial continua
   sem contar chuva. Quando o déficit não cabe numa volta (a volta passaria da **volta máxima** do pivô, 36 h se

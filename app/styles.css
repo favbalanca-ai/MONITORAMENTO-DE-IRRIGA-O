@@ -154,16 +154,22 @@ h1,h2,h3{letter-spacing:-.01em}
 .agua-rotulo .zona{font-style:normal;font-weight:600;font-size:11.5px;border-radius:999px;padding:2px 8px;margin-left:2px}
 .zona-deficit{background:var(--red-soft);color:var(--red)}.zona-irrigar{background:var(--amber-soft);color:#7a5200}.zona-adequado{background:var(--green-soft);color:var(--green)}.zona-saturado{background:var(--blue-soft);color:var(--blue)}
 .agua-rotulo .muted b{color:var(--ink)}
-.faixa-dias{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
-.faixa-dias .dia{border-radius:9px;padding:5px 3px;text-align:center;background:#f3f6f4;border:1px solid #e1e8e4;min-width:0}
-.faixa-dias .dia small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
-.faixa-dias .dia b{display:block;font-size:13.5px;margin-top:2px;line-height:1.2;white-space:nowrap}
-.faixa-dias .dia em{display:block;font-style:normal;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.faixa-dias .dia.ok{background:var(--green-soft);border-color:transparent}.faixa-dias .dia.ok b{color:var(--green)}
-.faixa-dias .dia.irriga{background:var(--blue-soft);border-color:transparent}.faixa-dias .dia.irriga b{color:var(--blue)}
-.faixa-dias .dia.chuva{background:var(--card,#fff);border-color:var(--blue)}.faixa-dias .dia.chuva b{color:var(--blue)}
-.faixa-dias .dia.sem{background:#ececec}
-.faixa-dias .dia.hoje{outline:2px solid var(--ink);outline-offset:-2px}
+/* fileira de dias: data em cima, bloco colorido embaixo (azul = irrigar X mm, verde = ok, borda azul = chuva), hoje em destaque */
+.faixa-dias{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+.faixa-dias .dia{border-radius:9px;padding:0;text-align:center;background:var(--card,#fff);border:1px solid var(--line,#e1e8e4);min-width:0;overflow:hidden}
+.faixa-dias .dia small{display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding:5px 2px 3px}
+.faixa-dias .dia b{display:block;font-size:15px;line-height:1.2;white-space:nowrap;padding:7px 2px 2px;color:#fff}
+.faixa-dias .dia em{display:block;font-style:normal;font-size:10px;color:#fff;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px 6px}
+.faixa-dias .dia.ok b,.faixa-dias .dia.ok em{background:#4caf50}
+.faixa-dias .dia.irriga b,.faixa-dias .dia.irriga em{background:#3f6fc4}
+.faixa-dias .dia.chuva b,.faixa-dias .dia.chuva em{background:#8fb4e8}
+.faixa-dias .dia.sem b,.faixa-dias .dia.sem em{background:#9e9e9e}
+.faixa-dias .dia.hoje{border:2px solid var(--ink)}.faixa-dias .dia.hoje small{font-weight:700;color:var(--ink)}
+.faixa-dias .dia.hoje.ok b,.faixa-dias .dia.hoje.ok em{background:#2e7d32}.faixa-dias .dia.hoje.irriga b,.faixa-dias .dia.hoje.irriga em{background:#1d4fa3}
+.faixa-frase.cenario{margin-top:4px}
+.rec-titulo{margin:10px 0 6px;font-size:14px}
+.solo-linha{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line,#e1e8e4);font-size:12.5px;color:var(--muted)}
+.solo-linha b{color:var(--ink)}
 .faixa-frase{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
 .faixa-frase b{color:var(--ink)}
 :root[data-tema="escuro"] .ciclo-linha .ciclo-tr,:root[data-tema="escuro"] .faixa-dias .dia{background:#10202a;border-color:#24383f}
