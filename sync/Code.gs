@@ -2294,7 +2294,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-31";
+var VERSAO_SERVIDOR = "2026.10.16-32";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;
@@ -2464,6 +2464,10 @@ function ultimaLeitura_(chave) {
   var comExtras = ls.filter(function (x) { return x.extras && Object.keys(x.extras).length; }).pop();
   var r = { quando: l.quando, tempC: l.tempC, urPct: l.urPct, radWm2: l.radWm2, ventoMs: l.ventoMs, chuvaAcumDia: l.chuvaAcumDia,
     extras: comExtras ? comExtras.extras : {}, extrasQuando: comExtras ? comExtras.quando : null };
+  // mínima e máxima do dia local da última leitura (para o mostrador de temperatura do app)
+  var diaLocal = String(l.quando).slice(0, 10);
+  var doDia = ls.filter(function (x) { return String(x.quando).slice(0, 10) === diaLocal && x.tempC !== null && x.tempC !== undefined; }).map(function (x) { return x.tempC; });
+  if (doDia.length) { r.tminDia = Math.min.apply(null, doDia); r.tmaxDia = Math.max.apply(null, doDia); }
   var pAgora = r.extras["pressure.relative"];
   if (pAgora !== undefined) {
     var limite = Motor.somarMinutos(l.quando, -180);

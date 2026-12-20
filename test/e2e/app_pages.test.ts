@@ -635,17 +635,20 @@ test("previsão na tela Hoje e semáforo no cartão do pivô", async () => {
   await page.getByText("Próximos dias").waitFor();
   await page.locator("svg[aria-label='Clima da estação']").waitFor();
   const est = await page.locator(".card.estacao").innerText();
-  assert.match(est, /27,4\s*°C/);
-  assert.match(est, /sensação 29° · UR 61% · orvalho 19°/);
-  assert.match(est, /rajada 6,5/);
-  assert.match(est, /UV 8 · Muito alto/);
-  assert.match(est, /1012 hPa/);
+  // painel de instrumentos: mostradores de temperatura (com mín/máx do dia), vento (bússola), pressão, UV, chuva, raios e solo
+  assert.match(est, /Temperatura\s+27,4\s*°C\s+mín \d+° · máx \d+°\s+sens\. 29° · UR 61%/);
+  assert.match(est, /Vento\s+N\s+NE\s+L\s+SE\s+S\s+SO\s+O\s+NO\s+11\s+km\/h\s+3,1 m\/s · rajada 23 km\/h/);   // bússola + leitura
+  assert.match(est, /Pressão\s+1012\s+hPa/);
+  assert.match(est, /UV\s+8\s+Muito alto\s+radiação \d+ W\/m²/);
+  assert.match(est, /Chuva hoje\s+[\d,]+ mm\s+3,2 mm\/h agora/);
   assert.match(est, /Solo 2 · Pivô 2\s+33%/);
+  assert.equal(await page.locator(".card.estacao .gauge").count(), 3);
+  assert.equal(await page.locator(".card.estacao .rosa svg").count(), 1);
   assert.match(est, /Chovendo agora \(3,2 mm\/h\)/);
   assert.match(est, /Vento forte \(6,5 m\/s\)/);
-  assert.match(est, /de SE \(135°\) · rajada 23/);
-  // pulverização: T 27,4 / UR 61 → Delta T 5,6 (ideal); vento 11 km/h = atenção terrestre, bom aérea; chovendo = ruim nos dois
-  assert.match(est, /Delta T\s+5,6\s*°C\s+ideal 2–8/);
+  // pulverização: T 27,4 / UR 61 → Delta T 5,6 (ideal) na barra de 0 a 20 com o ponto de orvalho; vento 11 km/h = atenção; chovendo = ruim
+  assert.match(est, /Delta T\s+5,6 °C ideal 2–8 · orvalho 19,\d °C\s+0\s+2\s+4\s+6\s+8\s+10/);
+  assert.match(est, /Bom\s+Arriscado\s+Ruim/);
   assert.match(est, /Condição pra aplicar[\s\S]*Ruim[\s\S]*Vento 11 km\/h: no limite \(10 a 15\)[\s\S]*Rajadas de 23 km\/h[\s\S]*Chovendo agora/);
   assert.equal(await page.getByText("Aérea", { exact: true }).count(), 0); // não existe mais a modalidade separada (o texto "aplicação aérea" da luz do dia não conta)
   await page.locator(".j48").waitFor();

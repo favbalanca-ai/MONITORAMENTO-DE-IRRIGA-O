@@ -106,8 +106,11 @@ feitos sem internet.
   Cartão **calendário do mês**: cada dia pintado — azul irrigou (mm), verde chuva útil (mm), metade a metade com os
   dois, tracejado laranja quando o cálculo pediu e ninguém lançou; ‹ › trocam o mês dentro do período escolhido;
   totais do mês embaixo.
-- **Clima** — cartão **Estação agora**: última leitura com sensação, orvalho, vento e rajada (bússola), UV, radiação,
-  chuva de hoje e taxa, pressão com tendência de 3 h, raios e sensores de solo (o que a estação mandar). Avisos
+- **Clima** — cartão **Estação agora** como painel de instrumentos (SVG puro): mostrador de **temperatura** (com
+  mínima e máxima do dia, sensação e UR), **bússola do vento** (km/h, m/s e rajada), mostrador de **pressão** (com
+  tendência de 3 h), mostrador de **UV** (com a radiação em W/m²), chuva de hoje e taxa, raios e sensores de solo
+  (o que a estação mandar), e a barra do **Delta T** de 0 a 20 °C com as faixas Bom (2–8), Arriscado (8–10) e Ruim,
+  mais o ponto de orvalho. Avisos
   pra quem vai ligar o pivô: chovendo agora, vento forte (≥ 4 m/s, deriva), raios, estação sem leitura nova.
   Cartão **Vento nas últimas 24 h**: rosa dos ventos com 16 setores (de onde o vento veio, por faixa de
   velocidade), direção predominante e % de calmaria. Filtro por período (datas) e, opcional, por hora do dia

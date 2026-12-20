@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-48';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-49';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -334,10 +334,9 @@ function condicoesAplicacao(u, x) {
 const APLIC_ROTULO = { bom: 'Boa', atencao: 'Atenção', ruim: 'Ruim' };
 function blocoAplicacao(u, x) {
   const c = condicoesAplicacao(u, x); if (!c) return '';
-  const nivelDT = c.deltaT < 2 || c.deltaT > 10 ? 'ruim' : c.deltaT > 8 ? 'atencao' : 'bom';
   const pv = estacao().previsao, horas = pv && pv.horas ? pv.horas : [];
   const ruins = c.motivos.filter((m) => m[0] !== 'bom');
-  return '<div class="aplic"><div class="aplic-top"><div class="est-rotulo">' + ico('gota') + ' Pulverização agora</div><div class="deltat sem-' + nivelDT + '"><small>Delta T</small><b>' + br(c.deltaT, 1) + '<span> °C</span></b><em>' + (nivelDT === 'bom' ? 'ideal 2–8' : nivelDT === 'atencao' ? 'alto (8–10)' : c.deltaT < 2 ? 'abaixo de 2' : 'acima de 10') + '</em></div></div>' +
+  return '<div class="aplic"><div class="aplic-top"><div class="est-rotulo">' + ico('gota') + ' Pulverização agora</div></div>' +
     '<div class="aplic-modal sem-' + c.nivel + '"><div class="aplic-cab"><b>Condição pra aplicar</b><span class="badge aplic-' + c.nivel + '">' + SEM_ICONE[c.nivel] + ' ' + APLIC_ROTULO[c.nivel] + '</span></div>' +
     '<ul>' + (ruins.length ? ruins.map((m) => '<li class="m-' + m[0] + '">' + esc(m[1]) + '</li>').join('') : '<li class="m-bom">Delta T, vento, UR e temperatura dentro da faixa.</li>') + '</ul></div>' +
     janelas48h(horas, pv && pv.luz) + '</div>';
@@ -456,6 +455,81 @@ async function rosaPeriodo(de, ate, hDe, hAte) {
 }
 
 /** Cartão "Estação agora": o que a estação mediu por último, com avisos pra quem vai ligar o pivô. */
+/* ===== Mostradores da estação (SVG puro, sem biblioteca) ===== */
+/** Arco de 240° (de 210° a 510°, no sentido horário) de raio r centrado em (cx, cy): trecho entre as frações f0 e f1 (0 a 1). */
+function arcoSvg(cx, cy, r, f0, f1) {
+  const ang = (f) => ((210 + 300 * f) * Math.PI) / 180;
+  const a0 = ang(f0), a1 = ang(f1);
+  const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0), x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+  return 'M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + r + ' ' + r + ' 0 ' + (f1 - f0 > 0.5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1);
+}
+/**
+ * Mostrador em arco: faixas coloridas [[fração até, cor], …], valor dentro do intervalo [min, max] e um ponteiro (bolinha).
+ * `valor` é o texto grande, `unidade` o pequeno embaixo.
+ */
+function gaugeSvg({ min, max, v, faixas, valor, unidade, rotulo }) {
+  const W = 120, cx = 60, cy = 62, r = 48;
+  const f = v == null ? null : Math.max(0, Math.min(1, (v - min) / (max - min)));
+  let svg = '<svg viewBox="0 0 120 100" class="gauge" role="img" aria-label="' + esc(rotulo || '') + '">';
+  let ini = 0;
+  faixas.forEach(([ate, cor]) => { svg += '<path d="' + arcoSvg(cx, cy, r, ini, ate) + '" stroke="' + cor + '" stroke-width="9" fill="none" stroke-linecap="butt"/>'; ini = ate; });
+  // riscos
+  for (let i = 0; i <= 10; i++) { const a = ((210 + 30 * i) * Math.PI) / 180; svg += '<line x1="' + (cx + 40 * Math.cos(a)).toFixed(1) + '" y1="' + (cy + 40 * Math.sin(a)).toFixed(1) + '" x2="' + (cx + 36 * Math.cos(a)).toFixed(1) + '" y2="' + (cy + 36 * Math.sin(a)).toFixed(1) + '" class="g-risco"/>'; }
+  if (f != null) { const a = ((210 + 300 * f) * Math.PI) / 180; svg += '<circle cx="' + (cx + r * Math.cos(a)).toFixed(1) + '" cy="' + (cy + r * Math.sin(a)).toFixed(1) + '" r="5" class="g-ponteiro"/>'; }
+  svg += '<text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle" class="g-valor">' + valor + '</text>';
+  if (unidade) svg += '<text x="' + cx + '" y="' + (cy + 20) + '" text-anchor="middle" class="g-uni">' + unidade + '</text>';
+  return svg + '</svg>';
+}
+/** Um azulejo do painel: título, mostrador e linhas de apoio. */
+function tileEst(titulo, miolo, linhas, cls) {
+  return '<div class="est-tile' + (cls ? ' ' + cls : '') + '"><small>' + titulo + '</small>' + miolo + (linhas && linhas.length ? '<em>' + linhas.filter(Boolean).join('<br>') + '</em>' : '') + '</div>';
+}
+/** Barra do Delta T de 0 a 20 °C com as faixas: ruim (< 2), bom (2–8), arriscado (8–10), ruim (> 10). */
+function barraDeltaT(dt, orvalho) {
+  const pos = Math.max(0, Math.min(100, (dt / 20) * 100)).toFixed(1);
+  const nivel = dt < 2 || dt > 10 ? 'ruim' : dt > 8 ? 'atencao' : 'bom';
+  const rot = nivel === 'bom' ? 'ideal 2–8' : nivel === 'atencao' ? 'arriscado' : dt < 2 ? 'ruim (gota não seca)' : 'ruim (evapora)';
+  return '<div class="est-tile dt-tile"><small>Delta T</small>' +
+    '<div class="dt-val"><b>' + br(dt, 1) + ' °C</b> <span class="dt-nivel sem-' + nivel + '">' + rot + '</span>' + (orvalho != null ? ' <span class="dt-orv">· orvalho <b>' + br(orvalho, 1) + ' °C</b></span>' : '') + '</div>' +
+    '<div class="dt-escala">' + [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20].map((n) => '<span>' + n + '</span>').join('') + '</div>' +
+    '<div class="dt-barra"><i class="dt-seta" style="left:' + pos + '%"></i></div>' +
+    '<div class="dt-legenda"><span class="l-bom">Bom</span><span class="l-atencao">Arriscado</span><span class="l-ruim">Ruim</span></div></div>';
+}
+/** Painel de instrumentos da estação, no estilo "mostradores": temperatura, vento, pressão, Delta T, UV, chuva, raios, solo. */
+function painelEstacao(u, x, g) {
+  const rajada = g('wind.wind_gust'), dir = g('wind.wind_direction'), taxa = g((DADOS.grupoChuva || 'rainfall') + '.rain_rate') ?? g('rainfall.rain_rate') ?? g('rainfall_piezo.rain_rate');
+  const uv = g('solar_and_uvi.uvi'), pres = g('pressure.relative'), orv = g('outdoor.dew_point'), sens = g('outdoor.feels_like');
+  const raios = g('lightning.count'), raioKm = g('lightning.distance');
+  const t = u.tempC;
+  const tiles = [];
+  tiles.push(tileEst('Temperatura',
+    gaugeSvg({ min: 0, max: 45, v: t, faixas: [[0.22, '#4fc3f7'], [0.45, '#7bd389'], [0.7, '#ffd166'], [1, '#ff8a80']], valor: t != null ? br(t, 1) : '—', unidade: '°C', rotulo: 'Temperatura' }),
+    [u.tminDia != null && u.tmaxDia != null ? 'mín <b>' + br(u.tminDia, 0) + '°</b> · máx <b>' + br(u.tmaxDia, 0) + '°</b>' : '', (sens != null ? 'sens. ' + br(sens, 0) + '°' : '') + (u.urPct != null ? (sens != null ? ' · ' : '') + 'UR <b>' + br(u.urPct, 0) + '%</b>' : '')]));
+  tiles.push('<div class="est-tile vento-tile"><small>Vento</small>' + (dir != null ? rosaDosVentos(dir, u.ventoMs, rajada) : '<div class="g-valor-so">' + (u.ventoMs != null ? br(u.ventoMs * 3.6, 0) + ' km/h' : '—') + '</div>') +
+    '<em>' + (u.ventoMs != null ? br(u.ventoMs, 1) + ' m/s' : '') + (rajada != null ? ' · rajada <b>' + br(rajada * 3.6, 0) + ' km/h</b>' : '') + '</em></div>');
+  if (pres != null) {
+    const tend = u.pressaoTendencia3h;
+    tiles.push(tileEst('Pressão',
+      gaugeSvg({ min: 980, max: 1040, v: pres, faixas: [[0.33, '#ff8a80'], [0.66, '#7bd389'], [1, '#4fc3f7']], valor: String(Math.round(pres)), unidade: 'hPa', rotulo: 'Pressão' }),
+      [tend != null ? (tend > 0.5 ? '↑ subindo' : tend < -0.5 ? '↓ caindo (chuva?)' : '→ estável') + ' ' + br(tend, 1) + ' hPa/3h' : '']));
+  }
+  if (uv != null || u.radWm2 != null) {
+    const fx = uv != null ? faixaUv(uv) : null;
+    tiles.push(tileEst('UV',
+      gaugeSvg({ min: 0, max: 12, v: uv, faixas: [[0.25, '#2e7d32'], [0.5, '#f0b429'], [0.66, '#ef6c00'], [0.9, '#c62828'], [1, '#6a1b9a']], valor: uv != null ? br(uv, 0) : '—', unidade: fx ? fx[0] : 'UV', rotulo: 'Índice UV' }),
+      [u.radWm2 != null ? 'radiação <b>' + br(u.radWm2, 0) + ' W/m²</b>' : '']));
+  }
+  tiles.push(tileEst('Chuva hoje', '<div class="g-valor-so">' + (u.chuvaAcumDia != null ? br(u.chuvaAcumDia, 1) + '<span> mm</span>' : '—') + '</div>',
+    [taxa != null ? (taxa > 0 ? '<b>' + br(taxa, 1) + ' mm/h</b> agora' : 'sem chuva agora') : '']));
+  if (raios != null) tiles.push(tileEst('Raios (última hora)', '<div class="g-valor-so' + (raios > 0 ? ' perigo' : '') + '">' + br(raios, 0) + '</div>', [raioKm != null ? 'a <b>' + br(raioKm, 0) + ' km</b>' : raios > 0 ? '' : 'nenhum']));
+  Object.keys(x).filter((k) => /^soil_ch\d+\.soilmoisture$/.test(k)).sort().forEach((k) => {
+    const c = k.match(/\d+/)[0], tc = x['temp_ch' + c + '.temperature'];
+    const nome = (pivosCadastro().find((p) => String(p.sensorSolo) === c) || {}).nome;
+    tiles.push(tileEst('Solo ' + c + (nome ? ' · ' + esc(nome) : ''), '<div class="g-valor-so">' + br(x[k], 0) + '<span>%</span></div>', [tc != null ? br(tc, 1) + ' °C' : '']));
+  });
+  const c = condicoesAplicacao(u, x);
+  return '<div class="est-painel">' + tiles.join('') + '</div>' + (c ? barraDeltaT(c.deltaT, orv) : '');
+}
 function cardEstacao() {
   const u = estacao().ultimaLeitura; if (!u || !u.quando) return '';
   const x = u.extras || {}, g = (k) => (x[k] === undefined ? null : x[k]);
@@ -469,18 +543,8 @@ function cardEstacao() {
   if (taxa > 0) avisos.push(['chuva', 'Chovendo agora (' + br(taxa, 1) + ' mm/h): não ligue o pivô.']);
   if ((rajada != null ? rajada : u.ventoMs) >= 4) avisos.push(['vento', 'Vento forte (' + br(rajada != null ? rajada : u.ventoMs, 1) + ' m/s): a água do pivô deriva — se puder, espere acalmar.']);
   if (raios > 0) avisos.push(['raio', 'Raios detectados' + (raioKm != null ? ' a ' + br(raioKm, 0) + ' km' : '') + ' — cuidado com o pivô (estrutura metálica).']);
-  const stat = (nome, rot, val, sub) => '<div class="est-stat">' + ico(nome) + '<div><small>' + rot + '</small><b>' + val + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</div></div>';
-  return '<div class="card estacao' + (velha ? ' velha' : '') + '"><div class="est-top"><div><div class="est-rotulo">' + ico('termo') + ' Estação agora · ' + esc(dataBr(u.quando)) + ' ' + esc(u.quando.slice(11, 16)) + '</div>' +
-    '<div class="est-temp">' + (u.tempC != null ? br(u.tempC, 1) + '<span>°C</span>' : '—') + '</div>' +
-    '<div class="est-sub">' + (sens != null ? 'sensação ' + br(sens, 0) + '° · ' : '') + (u.urPct != null ? 'UR ' + br(u.urPct, 0) + '%' : '') + (orv != null ? ' · orvalho ' + br(orv, 0) + '°' : '') + '</div></div>' +
-    (dir != null ? rosaDosVentos(dir, u.ventoMs, rajada) : '') + '</div>' +
-    '<div class="est-grid">' +
-    stat('vento', 'Vento', u.ventoMs != null ? br(u.ventoMs, 1) + ' m/s' : '—', rajada != null ? 'rajada ' + br(rajada, 1) : '') +
-    stat('sol', 'Radiação', u.radWm2 != null ? br(u.radWm2, 0) + ' W/m²' : '—', uv != null ? '<i style="color:' + faixaUv(uv)[1] + '">UV ' + br(uv, 0) + ' · ' + faixaUv(uv)[0] + '</i>' : '') +
-    stat('chuva', 'Chuva hoje', u.chuvaAcumDia != null ? br(u.chuvaAcumDia, 1) + ' mm' : '—', taxa != null ? (taxa > 0 ? br(taxa, 1) + ' mm/h agora' : 'sem chuva agora') : '') +
-    (pres != null ? stat('gauge', 'Pressão', String(Math.round(pres)) + ' hPa', u.pressaoTendencia3h != null ? (u.pressaoTendencia3h > 0.5 ? '↑ subindo' : u.pressaoTendencia3h < -0.5 ? '↓ caindo (chuva?)' : '→ estável') + ' ' + br(u.pressaoTendencia3h, 1) : '') : '') +
-    (raios != null ? stat('raio', 'Raios (hora)', br(raios, 0), raioKm != null ? br(raioKm, 0) + ' km' : '') : '') +
-    sensoresSolo(x) + '</div>' +
+  return '<div class="card estacao' + (velha ? ' velha' : '') + '"><div class="est-rotulo">' + ico('termo') + ' Estação agora · ' + esc(dataBr(u.quando)) + ' ' + esc(u.quando.slice(11, 16)) + (velha ? ' · <span class="badge erro">parada</span>' : '') + '</div>' +
+    painelEstacao(u, x, g) +
     (avisos.length ? '<ul class="alertas">' + avisos.map((a) => '<li>' + ico(a[0] === 'chuva' ? 'chuva' : a[0] === 'vento' ? 'vento' : a[0] === 'raio' ? 'raio' : 'alerta') + ' ' + esc(a[1]) + '</li>').join('') + '</ul>' : '') +
     blocoAplicacao(u, x) + '</div>';
 }

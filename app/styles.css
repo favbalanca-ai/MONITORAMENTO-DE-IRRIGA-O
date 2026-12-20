@@ -239,6 +239,32 @@ h1,h2,h3{letter-spacing:-.01em}
 .rosa text{fill:currentColor;font-size:11px;font-weight:800}.rosa text.sec{font-size:8.5px;font-weight:600;opacity:.85}
 .rosa text.vel{font-size:17px;font-weight:800}.rosa text.uni{font-size:8px;font-weight:600;opacity:.9}
 .rosa small{display:block;font-size:11.5px;margin-top:2px;opacity:.95}
+/* painel de instrumentos da estação */
+.est-painel{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
+.est-tile{background:rgba(255,255,255,.14);border-radius:14px;padding:8px 8px 8px;min-width:0;text-align:center;display:flex;flex-direction:column;align-items:center}
+.est-tile small{display:block;font-size:11.5px;font-weight:700;opacity:.9;align-self:flex-start}
+.est-tile em{display:block;font-style:normal;font-size:11.5px;opacity:.92;line-height:1.35;margin-top:2px}
+.est-tile em b{font-weight:700}
+.gauge{width:120px;height:100px;display:block}
+.gauge .g-risco{stroke:rgba(255,255,255,.55);stroke-width:1.2}
+.gauge .g-ponteiro{fill:#fff;stroke:#15202b;stroke-width:2}
+.gauge .g-valor{fill:#fff;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.gauge .g-uni{fill:#fff;font-size:9.5px;font-weight:600;opacity:.9}
+.g-valor-so{font-size:28px;font-weight:800;line-height:1.1;padding:18px 0 10px;font-variant-numeric:tabular-nums}
+.g-valor-so span{font-size:14px;font-weight:600;opacity:.85}
+.g-valor-so.perigo{color:#ffd166}
+.vento-tile .rosa{width:auto}.vento-tile .rosa svg{width:104px;height:104px}.vento-tile .rosa small{display:none}
+.dt-tile{margin-top:8px;text-align:left;align-items:stretch}
+.dt-val{font-size:14px;margin:2px 0 6px}.dt-val b{font-size:18px}
+.dt-nivel{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:4px;color:#15202b}
+.dt-nivel.sem-bom{background:#7bd389}.dt-nivel.sem-atencao{background:#f0c25a}.dt-nivel.sem-ruim{background:#ff8a80}
+.dt-orv{font-size:12px;opacity:.9}
+.dt-escala{display:flex;justify-content:space-between;font-size:9.5px;opacity:.9;padding:0 1px}
+.dt-barra{position:relative;height:12px;border-radius:3px;background:linear-gradient(90deg,#ff8a80 0 10%,#7bd389 10% 40%,#f0c25a 40% 50%,#ff8a80 50% 100%)}
+.dt-seta{position:absolute;top:-7px;width:0;height:0;border:6px solid transparent;border-top:8px solid #fff;transform:translateX(-50%)}
+.dt-legenda{display:flex;gap:12px;font-size:11px;margin-top:4px}
+.dt-legenda span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.dt-legenda .l-bom::before{background:#7bd389}.dt-legenda .l-atencao::before{background:#f0c25a}.dt-legenda .l-ruim::before{background:#ff8a80}
 .est-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:14px}
 .est-stat{display:flex;gap:8px;align-items:flex-start;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;min-width:0}
 .est-stat .svg{width:18px;height:18px;margin-top:3px;opacity:.9}
