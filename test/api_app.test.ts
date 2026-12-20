@@ -92,6 +92,10 @@ test("medição de umidade e lançamentos feitos à mão na planilha ganham id",
   const s = entrar(amb, "jose", "4321").token;
   const r = amb.post({ s, __lancamento: { id: "U1", tipo: "umidade", pivo: "Pivô 2", data: "2026-02-08", umidadeRaiz: "29", umidadeProfunda: "", tensao: "-40", fonte: "TDR" } });
   assert.equal(r.resumo.pivos[0].deficit, 15);
+  // a medição achou o solo mais úmido do que a conta (27,6 → 15 mm): o app recebe a diferença para sugerir a irrigação que faltou
+  assert.equal(r.resumo.pivos[0].ultimaMedicao.data, "2026-02-08");
+  assert.equal(r.resumo.pivos[0].ultimaMedicao.diferencaMm, 12.6);
+  assert.match(String(amb.aba("BALANCO").objetos().filter((l: Record<string, unknown>) => l["Data"] === "2026-02-08")[0]!["Alertas"]), /solo estava 12\.6 mm mais úmido/);
   amb.aba("IRRIGACOES").appendRow(["2026-02-07", "Pivô 2", 8, "à mão"]);
   const lista = amb.get({ acao: "dados", s }).lancamentos;
   assert.equal(lista.length, 2);

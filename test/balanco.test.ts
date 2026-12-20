@@ -28,6 +28,22 @@ test("medição de umidade substitui o déficit do dia e o balanço segue dali",
   assert.ok(Math.abs(prox.deficit - Math.max(0, 5 + prox.etc - prox.chuva)) < 1e-9);
 });
 
+test("medição que acha o solo bem mais úmido do que a conta registra a diferença e avisa (irrigação não lançada)", () => {
+  const i = semIrrig.findIndex((l) => l.data === "2026-02-01");
+  assert.equal(semIrrig[i]!.medicaoDiferencaMm, undefined);
+  const umido = simularBalanco({ ...base, ajustes: [{ data: "2026-02-01", umidadeRaizPct: 31 }] })[i]!;
+  assert.ok(Math.abs(umido.medicaoDiferencaMm! - (semIrrig[i]!.deficit - umido.deficit)) < 1e-9);
+  assert.ok(umido.medicaoDiferencaMm! > 20);
+  assert.ok(umido.alertas.some((a) => /Medição de umidade: o solo estava 20,?\.?9 mm mais úmido .*Provável irrigação ou chuva não lançada/.test(a)));
+  const seco = simularBalanco({ ...base, ajustes: [{ data: "2026-02-01", umidadeRaizPct: 25 }] })[i]!;
+  assert.ok(seco.medicaoDiferencaMm! < -9);
+  assert.ok(seco.alertas.some((a) => /Medição de umidade: o solo estava 9\.1 mm mais seco/.test(a)));
+  // diferença pequena (< 5 mm) não vira alerta
+  const quase = simularBalanco({ ...base, ajustes: [{ data: "2026-02-01", umidadeRaizPct: 27.5 }] })[i]!;
+  assert.ok(Math.abs(quase.medicaoDiferencaMm!) < 5);
+  assert.ok(!quase.alertas.some((a) => /^Medição de umidade/.test(a)));
+});
+
 test("alertas de sensor: tensão, camada profunda e medição velha", () => {
   const r = simularBalanco({
     ...base,

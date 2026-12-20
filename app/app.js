@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-45';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-46';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -824,6 +824,28 @@ function blocoLancei(p) {
     '<div class="lancei-conf" hidden><p>Registrar irrigação de <b>' + esc(dataBr(hojeIso())) + '</b> no <b>' + esc(p.nome) + '</b>: percentímetro <b>' + br(p.rec.percentimetroPct, 0) + '%</b> ≈ <b>' + br(liq, 1) + ' mm</b> líquidos' + (p.rec.voltas > 1 ? ' (1 das ' + p.rec.voltas + ' voltas do plano)' : '') + '.</p>' +
     '<div class="toolbar" style="margin:0"><button type="button" class="btn btn-primary btn-sm" data-act="lancei-ok" data-pct="' + Math.round(p.rec.percentimetroPct) + '" data-mm="' + (l ? '' : liq.toFixed(1)) + '">Confirmar</button><button type="button" class="btn btn-outline btn-sm" data-act="lancei-nao">Cancelar</button><a class="muted" href="#/lancar" style="margin-left:auto;font-size:12px">outro valor</a></div></div></div>';
 }
+/** Soma dias a uma data ISO. */
+function somarDiasIso(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+/** Dias corridos entre duas datas ISO (b − a). */
+function diasEntreIso(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5); }
+const MEDICAO_DIFERENCA_AVISO_MM = 5, MEDICAO_AVISO_DIAS = 30;
+/** Já existe irrigação lançada "pela medição" dessa data neste pivô (na planilha ou na fila)? */
+function lancadoPelaMedicao(nome, dataMed) {
+  const marca = 'pela medição de ' + dataBr(dataMed);
+  return fila().some((x) => x.op === 'lancar' && x.d.tipo === 'irrigacao' && x.d.pivo === nome && (x.d.obs || '').indexOf(marca) >= 0) ||
+    lancs().some((l) => l.tipo === 'irrigacao' && l.pivo === nome && String((l.valores || [])[1] || '').indexOf(marca) >= 0);
+}
+/** A última medição de umidade achou o solo bem diferente da conta: mostra a diferença e, se estava mais úmido, deixa lançar a irrigação que faltou. */
+function blocoMedicao(p) {
+  const m = p.ultimaMedicao;
+  if (!m || m.diferencaMm == null || Math.abs(m.diferencaMm) < MEDICAO_DIFERENCA_AVISO_MM || diasEntreIso(m.data, hojeIso()) > MEDICAO_AVISO_DIAS) return '';
+  const dif = Math.abs(m.diferencaMm);
+  if (m.diferencaMm < 0) return '<div class="medicao-dif seca"><p>' + ico('solo') + ' Medição de <b>' + esc(dataBr(m.data)) + '</b>: o solo estava <b>' + br(dif, 1) + ' mm mais seco</b> do que a conta dizia. Confira a irrigação lançada e o volume do pluviômetro.</p></div>';
+  if (lancadoPelaMedicao(p.nome, m.data)) return '<div class="medicao-dif"><p>' + ico('ok') + ' Medição de <b>' + esc(dataBr(m.data)) + '</b>: a irrigação que faltava já foi lançada. O balanço se ajusta no próximo recálculo.</p></div>';
+  return '<div class="medicao-dif" data-pivo="' + esc(p.nome) + '"><p>' + ico('solo') + ' Medição de <b>' + esc(dataBr(m.data)) + '</b>: o solo estava <b>' + br(dif, 1) + ' mm mais úmido</b> do que a conta dizia. Provável irrigação ou chuva não lançada desde a medição anterior.</p>' +
+    '<div class="toolbar" style="margin:0"><button type="button" class="btn btn-outline btn-sm" data-act="medicao-lancar" data-pivo="' + esc(p.nome) + '" data-mm="' + dif.toFixed(1) + '" data-data="' + esc(somarDiasIso(m.data, -1)) + '" data-med="' + esc(m.data) + '">' + ico('chuveiro') + ' Lançar irrigação de ' + br(dif, 1) + ' mm</button>' +
+    '<a class="muted" href="#/lancar" style="margin-left:auto;font-size:12px">foi chuva? lance a medição</a></div></div>';
+}
 function cardPivo(p, ordem) {
   if (!p.decisao) {
     const talhao = p.semBalanco || /^t/i.test(String(p.tipo || ''));
@@ -852,7 +874,8 @@ function cardPivo(p, ordem) {
   // Plano aparece, as voltas e a capacidade do pivô; "Só N leituras"/"Clima estimado" ficam só no histórico
   const comPlano = p.decisao === 'IRRIGAR' && p.rec && p.rec.voltas && (p.rec.voltas > 1 || p.rec.diasParaRepor === null);
   const repetido = (a) => (p.decisao === 'IRRIGAR' && / passou da AFD /.test(a)) || (comPlano && (/^Déficit maior do que uma volta repõe/.test(a) || /só acompanha, o déficit não baixa/.test(a)));
-  const alertas = (p.alertas || []).filter((a) => a.indexOf('Só ') !== 0 && a.indexOf('Clima estimado') !== 0 && !repetido(a));
+  const blocoMed = blocoMedicao(p);
+  const alertas = (p.alertas || []).filter((a) => a.indexOf('Só ') !== 0 && a.indexOf('Clima estimado') !== 0 && !repetido(a) && !(blocoMed && a.indexOf('Medição de umidade:') === 0));
   // na frente só o que muda a decisão de hoje; o resto vai para "Detalhes"
   const naFrente = alertas.filter((a) => /AFD|Tensiômetro|Ciclo da cultura|Lâmina mínima|percolação/.test(a));
   const noDetalhe = alertas.filter((a) => naFrente.indexOf(a) < 0);
@@ -866,7 +889,7 @@ function cardPivo(p, ordem) {
     '<span class="badge ' + classeDec(p.decisao) + '">' + (ordem ? '<i class="ordem">' + ordem + 'º</i> ' : '') + SEM_ICONE[st] + ' ' + esc(p.decisao) + '</span></div>' +
     linhaCiclo(p) + barraAgua(p) + faixaDias(p) +
     '<p class="linha-resumo">' + linha + (p.avisoChuva ? ' · ' + ico('chuva') + ' chuva prevista' : '') + (naFrente.length ? ' · ' + ico('alerta') + ' ' + naFrente.length + ' alerta' + (naFrente.length > 1 ? 's' : '') : '') + '</p>';
-  const corpo = principal + avisos +
+  const corpo = principal + blocoMed + avisos +
     '<details class="det"><summary>Detalhes</summary>' +
     (p.sensorSolo ? '<p class="muted" style="margin-top:8px">' + ico('solo') + ' Sensor de solo ' + p.sensorSolo.canal + ': <b>' + br(p.sensorSolo.umidadePct, 0) + '%</b>' + (p.sensorSolo.tempC != null ? ' · ' + br(p.sensorSolo.tempC, 1) + ' °C' : '') + ' <span class="muted">(' + esc(dataBr(p.sensorSolo.quando)) + ' ' + esc(String(p.sensorSolo.quando).slice(11, 16)) + ', só informativo)</span></p>' : '') +
     '<div class="chips"><span class="chip">ETc <b>' + br(p.etc, 1) + '</b> mm</span><span class="chip">Kc <b>' + br(p.kc, 2) + '</b></span><span class="chip">CAD <b>' + br(p.cad, 1) + '</b> mm</span>' +
@@ -1508,6 +1531,8 @@ async function previsaoAutomatica() {
 
 /* ================= LANÇAR ================= */
 let tipoLanc = 'irrigacao', modoLanc = 'pct';
+/** Preenchimento vindo de um atalho (ex.: botão da medição no cartão): {pivo, mm, data, obs}. Consumido pela tela Lançar. */
+let PREENCHER_LANC = null;
 /** Lâmina líquida (mm) que uma volta no percentímetro `pct` aplica no pivô — mesma conta do Motor. */
 function laminaDoPct(nome, pct) {
   const p = pivosCadastro().find((x) => x.nome === nome); if (!p) return null;
@@ -1533,6 +1558,7 @@ const ehTalhao = (p) => /^t/i.test(String(p.tipo || ''));
 const ehTalhaoSemBalanco = (p) => ehTalhao(p) && (p.cc === '' || p.cc == null) && (p.pmp === '' || p.pmp == null);
 V.lancar = function () {
   if (!DADOS) return semDados();
+  if (PREENCHER_LANC) { tipoLanc = 'irrigacao'; modoLanc = 'mm'; }
   const ps = nomesPivos();
   const f = fila();
   const pend = f.filter((x) => x.op === 'lancar');
@@ -1577,6 +1603,14 @@ function textoLanc(l) {
 }
 V.lancar_depois = function () {
   const f = $('#f-lanc'); if (!f) return;
+  if (PREENCHER_LANC) {
+    const pr = PREENCHER_LANC; PREENCHER_LANC = null;
+    const sel = $('#l-pivo', f); if (sel && [].some.call(sel.options, (o) => o.value === pr.pivo)) sel.value = pr.pivo;
+    if ($('#l-mm', f)) $('#l-mm', f).value = br(pr.mm, 1);
+    if ($('#l-data', f) && pr.data) $('#l-data', f).value = pr.data;
+    if ($('#l-obs', f)) $('#l-obs', f).value = pr.obs || '';
+    toast('Confira a data em que o pivô rodou e a lâmina; depois toque em Lançar.');
+  }
   const pct = $('#l-pct', f);
   if (pct) {
     const mostrar = () => { const l = laminaDoPct($('#l-pivo', f).value, numBR(pct.value)); const info = $('#l-pct-info', f);
@@ -2739,6 +2773,7 @@ document.addEventListener('click', async (ev) => {
   else if (act === 'rosa-24h') { ROSA = null; route({ manterRolagem: true }); }
   else if (act === 'hist-csv') { if (HIST) csvHist(HIST); }
   else if (act === 'lancei') { const c = a.parentElement.querySelector('.lancei-conf'); c.hidden = !c.hidden; a.hidden = !c.hidden; }
+  else if (act === 'medicao-lancar') { PREENCHER_LANC = { pivo: a.dataset.pivo, mm: Number(a.dataset.mm), data: a.dataset.data, obs: 'pela medição de ' + dataBr(a.dataset.med) }; location.hash = '#/lancar'; }
   else if (act === 'lancei-nao') { const w = a.closest('.lancei'); w.querySelector('.lancei-conf').hidden = true; w.querySelector('[data-act="lancei"]').hidden = false; }
   else if (act === 'lancei-ok') {
     const w = a.closest('.lancei'), pivo = w.dataset.pivo;

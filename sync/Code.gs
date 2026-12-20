@@ -992,6 +992,11 @@ function climaDaFazenda_(cfg, ini, dia) {
 }
 
 /** Calcula uma fazenda: clima, balanço de cada área, relatório do ciclo. */
+/** Diferença (mm) entre a conta e a medição de umidade no dia dela: + = solo mais úmido do que o balanço dizia. null se o dia não está no balanço. */
+function diferencaDaMedicao_(linhas, data) {
+  var l = linhas.filter(function (x) { return x.data === data && x.ajustado; })[0];
+  return l && l.medicaoDiferencaMm !== undefined ? Math.round(l.medicaoDiferencaMm * 10) / 10 : null;
+}
 function calcularFazenda_(cfg, areas, dia, previsao, irrig, umid, reservatorios, niveis) {
   var estacao = { latitude: cfg.latitude, altitude: cfg.altitude, alturaAnemometro: cfg.alturaAnemometro };
   areas.forEach(function (p) { p.cultura = Motor.comCiclo(Motor.CULTURAS[p.cultura], p.cicloDias); });
@@ -1066,7 +1071,7 @@ function calcularFazenda_(cfg, areas, dia, previsao, irrig, umid, reservatorios,
       pivo: pivo, linha: linhas[linhas.length - 1], diasIncertos: incertos,
       historico: linhas.slice(-7),
       ultimaIrrigacao: ui ? { data: ui.data, mm: Motor.numero(ui.l[2]) || 0 } : null,
-      ultimaMedicao: um ? { data: um.data, umidadeRaizPct: Motor.numero(um.l[2]) } : null,
+      ultimaMedicao: um ? { data: um.data, umidadeRaizPct: Motor.numero(um.l[2]), diferencaMm: diferencaDaMedicao_(linhas, um.data) } : null,
       fimCicloDas: Motor.fimDoCicloDas(pivo.cultura),
       ciclo: ciclo,
     };
@@ -1191,6 +1196,8 @@ function salvarResumo_(dia, fazendas, previsoes) {
       p.irrigacao = r2(l.irrigacao);
       p.alertas = l.alertas;
       p.diasIncertos = it.diasIncertos || 0;
+      p.ultimaIrrigacao = it.ultimaIrrigacao || null;
+      p.ultimaMedicao = it.ultimaMedicao || null;
       var r = l.recomendacao;
       if (r) p.rec = {
         laminaBrutaMm: r2(r.laminaBrutaMm), percentimetroPct: Math.round(r.percentimetroPct), tempoVoltaH: r2(r.tempoVoltaH),
@@ -2287,7 +2294,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-30";
+var VERSAO_SERVIDOR = "2026.10.16-31";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;

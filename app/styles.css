@@ -197,6 +197,9 @@ h1,h2,h3{letter-spacing:-.01em}
 .plano li.ruim{color:var(--red)}
 .plano li.ruim b{color:var(--red)}
 /* botão "Lancei a volta" no cartão do pivô */
+.medicao-dif{margin-top:10px;background:var(--green-soft);border-radius:10px;padding:10px 12px;font-size:13px}
+.medicao-dif p{margin:0 0 8px}
+.medicao-dif.seca{background:var(--amber-soft)}
 .lancei{margin-top:10px}
 .lancei .btn-block{margin-top:0}
 .lancei-conf{background:var(--green-soft);border-radius:10px;padding:10px 12px;font-size:13px}

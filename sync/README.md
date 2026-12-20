@@ -169,7 +169,7 @@ Se o relatório falhar, chega um e-mail "⚠️ Manejo: relatório não saiu" co
 ## No dia a dia
 
 - **IRRIGACOES**: data, pivô, lâmina líquida aplicada (mm).
-- **UMIDADE**: data, pivô, umidade na raiz (%), camada profunda (%), tensão (kPa), fonte. A medição substitui o déficit calculado daquele dia.
+- **UMIDADE**: data, pivô, umidade na raiz (%), camada profunda (%), tensão (kPa), fonte. A medição substitui o déficit calculado daquele dia. A diferença entre a conta e a medição (+ = solo mais úmido) vai na coluna Alertas do BALANCO quando passa de 5 mm e segue para o app em `resumo.pivos[].ultimaMedicao.diferencaMm`, que sugere lançar a irrigação que faltou.
 - Lançou algo atrasado? **Enviar relatório agora** recalcula tudo e reenvia.
 
 ## Atualizar o cálculo

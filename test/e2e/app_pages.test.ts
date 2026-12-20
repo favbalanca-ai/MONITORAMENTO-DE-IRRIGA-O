@@ -253,6 +253,39 @@ test("sem internet: o lançamento fica na fila e sobe quando o sinal volta, sem 
   await ctx.close();
 });
 
+test("medição que zera um déficit grande: o cartão mostra a diferença e o botão abre Lançar já preenchido com data passada", async () => {
+  const amb = planilha();
+  amb.chamar("gravarLancamento_", { id: "Umed1", tipo: "umidade", pivo: "Pivô 2", data: "2026-02-08", umidadeRaiz: "29" }, { nome: "Fabiana", login: "fabiana" });
+  const { ctx, page } = await abrir(amb);
+  await configurarEEntrar(page, "jose", "4321");
+  await abrirCards(page);
+  const bloco = page.locator(".medicao-dif");
+  assert.match(await bloco.innerText(), /Medição de 08\/02: o solo estava 12,6 mm mais úmido do que a conta dizia\. Provável irrigação ou chuva não lançada/);
+  // o alerta do motor não aparece repetido no cartão
+  assert.equal(await page.locator(".card.pivo").first().locator("li", { hasText: /^.*Medição de umidade:/ }).count(), 0);
+  await page.getByRole("button", { name: /Lançar irrigação de 12,6 mm/ }).click();
+  await page.waitForURL(/#\/lancar$/);
+  assert.equal(await page.inputValue("#l-pivo"), "Pivô 2");
+  assert.equal(await page.inputValue("#l-mm"), "12,6");
+  assert.equal(await page.inputValue("#l-data"), "2026-02-07");
+  assert.equal(await page.inputValue("#l-obs"), "pela medição de 08/02");
+  await page.screenshot({ path: PRINTS + "lancar-pela-medicao.png", fullPage: true });
+  await page.locator("#f-lanc button[type=submit]").click();
+  await page.waitForFunction(() => document.querySelector("#sync-status.ok") !== null && !document.querySelector(".badge.pend"));
+  const irr = amb.aba("IRRIGACOES").objetos();
+  assert.equal(irr.length, 1);
+  assert.equal(irr[0]!["Data"], "2026-02-07");
+  assert.equal(Number(irr[0]!["Lâmina líquida aplicada (mm)"]), 12.6);
+  assert.equal(irr[0]!["Obs."], "pela medição de 08/02");
+  // de volta em Hoje: com a irrigação lançada a conta bate com a medição (diferença < 5 mm) e o aviso some
+  await page.evaluate(() => { location.hash = "#/hoje"; });
+  await abrirCards(page);
+  assert.equal(await page.locator(".medicao-dif").count(), 0);
+  assert.match(await page.locator(".card.pivo").first().innerText(), /Déficit 15,0 mm/);
+  assert.deepEqual((page as unknown as { erros: string[] }).erros, []);
+  await ctx.close();
+});
+
 test("clima sem previsão: mostra o motivo do LOG e o administrador atualiza pelo app", async () => {
   const amb = planilha();
   amb.respostaHttp = () => ({ code: 503, corpo: {} });

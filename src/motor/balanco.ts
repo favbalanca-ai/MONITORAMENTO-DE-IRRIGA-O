@@ -14,6 +14,8 @@ export const MIN_LEITURAS = 100;
 export const RAD_SUSPEITA_MJ = 1;
 /** Sem medição de umidade há mais que isso, o balanço começa a derivar. */
 export const DIAS_MEDICAO_VELHA = 15;
+/** A partir desta diferença (mm) entre a conta e a medição de umidade, o app avisa que algo não foi lançado. */
+export const MEDICAO_DIFERENCA_AVISO_MM = 5;
 
 export interface LinhaBalanco {
   data: DataISO;
@@ -33,6 +35,8 @@ export interface LinhaBalanco {
   deficit: number;
   /** O déficit do dia foi substituído por uma medição de umidade. */
   ajustado: boolean;
+  /** Só no dia de uma medição: quanto o solo estava mais úmido (+) ou mais seco (−) do que a conta dizia, em mm de déficit. */
+  medicaoDiferencaMm?: number;
   leituras: number;
   decisao: Decisao;
   recomendacao?: Recomendacao;
@@ -154,8 +158,11 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
     const noTeto = semTeto > cadMm;
 
     const ajuste = ajustePorDia.get(dia.data);
+    let medicaoDiferencaMm: number | undefined;
     if (ajuste) {
+      const daConta = deficit;
       deficit = Math.min(cadMm, deficitDaUmidade(solo, ajuste.umidadeRaizPct, raizCm));
+      medicaoDiferencaMm = daConta - deficit;
       ultimaMedicao = dia.data;
     }
     anterior = deficit;
@@ -174,6 +181,10 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
       alertas.push(`ET₀ Penman-Monteith (${et0.toFixed(2)}) diverge mais de 35% da Hargreaves (${hs.toFixed(2)}).`);
     if (noTeto && !ajuste) alertas.push(`Solo no ponto de murcha: o déficit parou na CAD (${cadMm.toFixed(1)} mm); a planta já deixou de consumir.`);
     else if (deficit >= afdMm) alertas.push(`Déficit de ${deficit.toFixed(1)} mm passou da AFD (${afdMm.toFixed(1)} mm): risco de estresse.`);
+    if (medicaoDiferencaMm !== undefined && medicaoDiferencaMm >= MEDICAO_DIFERENCA_AVISO_MM)
+      alertas.push(`Medição de umidade: o solo estava ${medicaoDiferencaMm.toFixed(1)} mm mais úmido do que a conta dizia. Provável irrigação ou chuva não lançada desde a última medição.`);
+    else if (medicaoDiferencaMm !== undefined && -medicaoDiferencaMm >= MEDICAO_DIFERENCA_AVISO_MM)
+      alertas.push(`Medição de umidade: o solo estava ${(-medicaoDiferencaMm).toFixed(1)} mm mais seco do que a conta dizia. Confira a irrigação lançada e o volume do pluviômetro.`);
     if (ajuste?.umidadeProfundaPct !== undefined) {
       const limiteSeco = solo.cc - f * (solo.cc - solo.pmp);
       if (ajuste.umidadeProfundaPct >= solo.cc) alertas.push("Camada profunda na capacidade de campo: risco de percolação.");
@@ -218,6 +229,7 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
       afdMm,
       deficit,
       ajustado: Boolean(ajuste),
+      medicaoDiferencaMm,
       leituras: dia.n,
       decisao,
       recomendacao: decisao === "IRRIGAR" ? recomendacao : undefined,

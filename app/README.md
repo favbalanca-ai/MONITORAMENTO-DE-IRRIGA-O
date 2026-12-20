@@ -26,6 +26,11 @@ feitos sem internet.
   pivô só acompanha o consumo. O déficit nunca passa da CAD (solo no ponto de murcha). Botão **Lancei a volta de
   hoje** no cartão IRRIGAR: confirma ali mesmo (data de hoje, percentímetro recomendado, lâmina estimada) e entra
   na mesma fila do Lançar; depois o cartão mostra "Lançado hoje: X mm" com link pros lançamentos.
+  Quando a última medição de umidade (até 30 dias atrás) achou o solo **5 mm ou mais** diferente da conta, o cartão
+  mostra "Medição de dd/mm: o solo estava X mm mais úmido do que a conta dizia — provável irrigação ou chuva não
+  lançada" com o botão **Lançar irrigação de X mm**, que abre o Lançar já preenchido (pivô, lâmina, data = véspera da
+  medição, observação "pela medição de dd/mm") para a dona só conferir a data e confirmar. Solo mais seco do que a
+  conta vira só um aviso (conferir a irrigação lançada e o pluviômetro).
   A decisão de cada pivô (IRRIGAR · NÃO IRRIGAR · SEM DADOS), déficit × AFD, percentímetro,
   tempo da volta, lâmina bruta, custo de energia e alertas. Botão **Recalcular**. Cartão **Próximos dias**
   (na tela Clima) com 7 dias em destaque — tempo (ícone), chuva, chance, temperatura e **quantos modelos

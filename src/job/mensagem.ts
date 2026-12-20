@@ -46,7 +46,7 @@ export interface ItemRelatorio {
   /** Motivo para não ter linha (ex.: plantio no futuro). */
   aviso?: string;
   ultimaIrrigacao?: { data: DataISO; mm: number } | null;
-  ultimaMedicao?: { data: DataISO; umidadeRaizPct: number } | null;
+  ultimaMedicao?: { data: DataISO; umidadeRaizPct: number; diferencaMm?: number | null } | null;
   /** Último DAS do ciclo da cultura. */
   fimCicloDas?: number;
 }
@@ -66,6 +66,13 @@ const SEM_COR: Record<Semaforo, string> = { ruim: "#c62828", atencao: "#f0b429",
 const areaHa = (eq?: { raioM: number; anguloGraus: number }) => (eq ? (Math.PI * eq.raioM ** 2 * (eq.anguloGraus / 360)) / 10_000 : 0);
 
 /** Totais do dia: pivôs em cada estado, água e energia das irrigações recomendadas. */
+/** Observação curta quando a medição achou o solo bem diferente da conta (≥ 5 mm). */
+function notaMedicao(um: { diferencaMm?: number | null }): string {
+  const d = um.diferencaMm;
+  if (d === undefined || d === null || Math.abs(d) < 5) return "";
+  return d > 0 ? ` — solo ${n1(d)} mm mais úmido do que a conta: provável irrigação ou chuva não lançada` : ` — solo ${n1(-d)} mm mais seco do que a conta`;
+}
+
 export function resumoDoDia(itens: ItemRelatorio[]) {
   const cont: Record<Semaforo, number> = { ruim: 0, atencao: 0, bom: 0, sem: 0 };
   let aguaM3 = 0, kwh = 0, custo = 0, ha = 0;
@@ -261,7 +268,7 @@ export function montarMensagem(
     }
     l.push(`   ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado hoje ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${it.pivo.fonte}` : ""}`);
     const ui = it.ultimaIrrigacao, um = it.ultimaMedicao;
-    if (ui || um) l.push(`   ${ui ? `Última irrigação ${br(ui.data)} (${n1(ui.mm)} mm)` : "Sem irrigação lançada"}${um ? ` · última medição ${br(um.data)} (${n0(um.umidadeRaizPct)}%)` : ""}`);
+    if (ui || um) l.push(`   ${ui ? `Última irrigação ${br(ui.data)} (${n1(ui.mm)} mm)` : "Sem irrigação lançada"}${um ? ` · última medição ${br(um.data)} (${n0(um.umidadeRaizPct)}%)${notaMedicao(um)}` : ""}`);
     if (it.historico && it.historico.length > 1) {
       l.push(`   Déficit (mm) nos últimos dias: ${it.historico.map((h) => `${br(h.data)} ${n0(h.deficit)}`).join(" · ")}`);
     }
@@ -347,7 +354,7 @@ export function montarMensagemHtml(
     else if (x.projecao && x.projecao.horizonte > 0) html += linha("Próxima", x.projecao.proximaIrrigacao ? `${h(br(x.projecao.proximaIrrigacao))} (em ${x.projecao.emDias} dia${x.projecao.emDias === 1 ? "" : "s"}, sem chuva)` : `sem irrigação prevista em ${x.projecao.horizonte} dias (sem chuva)`);
     if (x.decisao !== "IRRIGAR" && x.projecao && textoComChuva(x.projecao)) html += linha("Com a chuva", h(textoComChuva(x.projecao)!));
     html += linha("Hoje", `ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${h(it.pivo.fonte)}` : ""}`);
-    if (it.ultimaIrrigacao || it.ultimaMedicao) html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)` : ""}`);
+    if (it.ultimaIrrigacao || it.ultimaMedicao) html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)${h(notaMedicao(it.ultimaMedicao))}` : ""}`);
     if (it.historico && it.historico.length > 1) html += linha("Déficit (mm)", it.historico.map((d) => `${h(br(d.data))} <b>${n0(d.deficit)}</b>`).join(" · "));
     if (it.ciclo) html += linha("Ciclo", h(linhaCiclo(it.ciclo)).replace(/^Ciclo \d+ d: /, ""));
     html += `</table>`;

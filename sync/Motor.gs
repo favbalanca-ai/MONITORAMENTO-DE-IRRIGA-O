@@ -666,6 +666,8 @@ var Motor = (function () {
   const RAD_SUSPEITA_MJ = 1;
   /** Sem medição de umidade há mais que isso, o balanço começa a derivar. */
   const DIAS_MEDICAO_VELHA = 15;
+  /** A partir desta diferença (mm) entre a conta e a medição de umidade, o app avisa que algo não foi lançado. */
+  const MEDICAO_DIFERENCA_AVISO_MM = 5;
   /** Chance mínima para a chuva prevista entrar na projeção "com chuva" (%). */
   const PROB_CHUVA_CONTA = 50;
   /** Chuva efetiva: abaixo do mínimo não molha o solo. */
@@ -724,8 +726,11 @@ var Motor = (function () {
           let deficit = Math.min(cadMm, Math.max(0, semTeto));
           const noTeto = semTeto > cadMm;
           const ajuste = ajustePorDia.get(dia.data);
+          let medicaoDiferencaMm;
           if (ajuste) {
+              const daConta = deficit;
               deficit = Math.min(cadMm, deficitDaUmidade(solo, ajuste.umidadeRaizPct, raizCm));
+              medicaoDiferencaMm = daConta - deficit;
               ultimaMedicao = dia.data;
           }
           anterior = deficit;
@@ -749,6 +754,10 @@ var Motor = (function () {
               alertas.push(`Solo no ponto de murcha: o déficit parou na CAD (${cadMm.toFixed(1)} mm); a planta já deixou de consumir.`);
           else if (deficit >= afdMm)
               alertas.push(`Déficit de ${deficit.toFixed(1)} mm passou da AFD (${afdMm.toFixed(1)} mm): risco de estresse.`);
+          if (medicaoDiferencaMm !== undefined && medicaoDiferencaMm >= MEDICAO_DIFERENCA_AVISO_MM)
+              alertas.push(`Medição de umidade: o solo estava ${medicaoDiferencaMm.toFixed(1)} mm mais úmido do que a conta dizia. Provável irrigação ou chuva não lançada desde a última medição.`);
+          else if (medicaoDiferencaMm !== undefined && -medicaoDiferencaMm >= MEDICAO_DIFERENCA_AVISO_MM)
+              alertas.push(`Medição de umidade: o solo estava ${(-medicaoDiferencaMm).toFixed(1)} mm mais seco do que a conta dizia. Confira a irrigação lançada e o volume do pluviômetro.`);
           if (ajuste?.umidadeProfundaPct !== undefined) {
               const limiteSeco = solo.cc - f * (solo.cc - solo.pmp);
               if (ajuste.umidadeProfundaPct >= solo.cc)
@@ -791,6 +800,7 @@ var Motor = (function () {
               afdMm,
               deficit,
               ajustado: Boolean(ajuste),
+              medicaoDiferencaMm,
               leituras: dia.n,
               decisao,
               recomendacao: decisao === "IRRIGAR" ? recomendacao : undefined,
@@ -2766,6 +2776,13 @@ var Motor = (function () {
   const SEM_COR = { ruim: "#c62828", atencao: "#f0b429", bom: "#2e7d32", sem: "#9e9e9e" };
   const areaHa = (eq) => (eq ? (Math.PI * eq.raioM ** 2 * (eq.anguloGraus / 360)) / 10000 : 0);
   /** Totais do dia: pivôs em cada estado, água e energia das irrigações recomendadas. */
+  /** Observação curta quando a medição achou o solo bem diferente da conta (≥ 5 mm). */
+  function notaMedicao(um) {
+      const d = um.diferencaMm;
+      if (d === undefined || d === null || Math.abs(d) < 5)
+          return "";
+      return d > 0 ? ` — solo ${n1(d)} mm mais úmido do que a conta: provável irrigação ou chuva não lançada` : ` — solo ${n1(-d)} mm mais seco do que a conta`;
+  }
   function resumoDoDia(itens) {
       const cont = { ruim: 0, atencao: 0, bom: 0, sem: 0 };
       let aguaM3 = 0, kwh = 0, custo = 0, ha = 0;
@@ -2974,7 +2991,7 @@ var Motor = (function () {
           l.push(`   ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado hoje ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${it.pivo.fonte}` : ""}`);
           const ui = it.ultimaIrrigacao, um = it.ultimaMedicao;
           if (ui || um)
-              l.push(`   ${ui ? `Última irrigação ${br(ui.data)} (${n1(ui.mm)} mm)` : "Sem irrigação lançada"}${um ? ` · última medição ${br(um.data)} (${n0(um.umidadeRaizPct)}%)` : ""}`);
+              l.push(`   ${ui ? `Última irrigação ${br(ui.data)} (${n1(ui.mm)} mm)` : "Sem irrigação lançada"}${um ? ` · última medição ${br(um.data)} (${n0(um.umidadeRaizPct)}%)${notaMedicao(um)}` : ""}`);
           if (it.historico && it.historico.length > 1) {
               l.push(`   Déficit (mm) nos últimos dias: ${it.historico.map((h) => `${br(h.data)} ${n0(h.deficit)}`).join(" · ")}`);
           }
@@ -3073,7 +3090,7 @@ var Motor = (function () {
               html += linha("Com a chuva", h(textoComChuva(x.projecao)));
           html += linha("Hoje", `ETc ${n1(x.etc)} mm (Kc ${n2(x.kc)}) · raiz ${n0(x.raizCm)} cm · CAD ${n1(x.cadMm)} mm${x.irrigacao ? ` · irrigado ${n1(x.irrigacao)} mm` : ""}${x.chuva ? ` · chuva ${n1(x.chuva)} mm` : ""}${it.pivo.fonte ? ` · água do ${h(it.pivo.fonte)}` : ""}`);
           if (it.ultimaIrrigacao || it.ultimaMedicao)
-              html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)` : ""}`);
+              html += linha("Lançamentos", `${it.ultimaIrrigacao ? `última irrigação ${h(br(it.ultimaIrrigacao.data))} (${n1(it.ultimaIrrigacao.mm)} mm)` : "sem irrigação lançada"}${it.ultimaMedicao ? ` · última medição ${h(br(it.ultimaMedicao.data))} (${n0(it.ultimaMedicao.umidadeRaizPct)}%)${h(notaMedicao(it.ultimaMedicao))}` : ""}`);
           if (it.historico && it.historico.length > 1)
               html += linha("Déficit (mm)", it.historico.map((d) => `${h(br(d.data))} <b>${n0(d.deficit)}</b>`).join(" · "));
           if (it.ciclo)
@@ -3129,5 +3146,5 @@ var Motor = (function () {
     };
   }
 
-  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, MODELO_BOLETIM, VERANICO_MIN_DIAS, VERANICO_LIMIAR_MM, BOLETIM_VELHO_DIAS, validarBoletim, veranicoBoletim, juntarBoletim, montarLongoPrazoComBoletim, resumoBoletim, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, linhasBoletim, montarMensagem, montarMensagemHtml, montarAlerta };
+  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, MEDICAO_DIFERENCA_AVISO_MM, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, MODELO_BOLETIM, VERANICO_MIN_DIAS, VERANICO_LIMIAR_MM, BOLETIM_VELHO_DIAS, validarBoletim, veranicoBoletim, juntarBoletim, montarLongoPrazoComBoletim, resumoBoletim, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, linhasBoletim, montarMensagem, montarMensagemHtml, montarAlerta };
 })();
