@@ -166,7 +166,7 @@ export function simularBalanco({ pivo, estacao, dias, irrigacoes = [], ajustes =
     const alertas: string[] = [];
     if (et0Externa !== null) alertas.push(`Estação com só ${dia.n} leituras: ET₀ do dia veio do Open-Meteo (${et0Externa.toFixed(2)} mm).`);
     else if (dia.estimados?.some((e) => !/^chuva/.test(e))) alertas.push(`Clima estimado pelo dia vizinho (sem leitura de: ${dia.estimados.filter((e) => !/^chuva/.test(e)).join(", ")}).`);
-    if (dia.chuvaFonte) alertas.push(`Chuva de ${dia.chuva.toFixed(1)} mm veio do ${dia.chuvaFonte} (a estação não mediu o dia).`);
+    if (dia.chuvaExterna && dia.chuvaExterna.mm >= 1 && dia.chuvaExterna.mm > dia.chuva) alertas.push(`A estação não mediu o dia: a chuva entrou como ${dia.chuva.toFixed(1)} mm, mas o ${dia.chuvaExterna.fonte} mediu ${dia.chuvaExterna.mm.toFixed(1)} mm. Confira e, se choveu, lance uma medição de umidade.`);
     if (semLeituras && et0Externa === null) alertas.push(`Só ${dia.n} leituras na janela (mínimo ${MIN_LEITURAS}).`);
     if (dia.chuva > 0 && chuva === 0) alertas.push(`Chuva de ${dia.chuva.toFixed(1)} mm abaixo de ${chuvaMinimaMm} mm: não conta (fica na folha).`);
     if (et0Externa === null && dia.rad < RAD_SUSPEITA_MJ) alertas.push(`Radiação de ${dia.rad.toFixed(2)} MJ/m² — suspeita de falha do sensor.`);

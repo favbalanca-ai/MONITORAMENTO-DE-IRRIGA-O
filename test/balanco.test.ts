@@ -83,15 +83,16 @@ test("dia sem leituras usa a ET₀ do Open-Meteo em vez de travar em SEM DADOS",
   assert.equal(sem[sem.length - 1]!.decisao, "SEM DADOS");
 });
 
-test("dia sem leituras com chuva de fora (INMET/Open-Meteo): a chuva desconta do déficit e o dia avisa de onde veio", () => {
-  const semChuva = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, n: 0, et0Externa: 4.2, chuva: 0, estimados: ["tmax", "tmin"] } : d)) });
-  const comChuva = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, n: 0, et0Externa: 4.2, chuva: 12, chuvaFonte: "INMET", estimados: ["tmax", "tmin", "chuva (INMET)"] } : d)) });
-  const a = semChuva[semChuva.length - 1]!, b = comChuva[comChuva.length - 1]!;
-  assert.equal(Math.round((a.deficit - b.deficit) * 10) / 10, 12);
-  assert.ok(b.alertas.some((x) => x === "Chuva de 12.0 mm veio do INMET (a estação não mediu o dia)."), b.alertas.join(" | "));
-  // dia com leituras mas chuva vinda de fora: o aviso de "clima estimado" não repete a chuva
-  const so = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, chuva: 12, chuvaFonte: "INMET", estimados: ["chuva (INMET)"] } : d)) });
-  assert.ok(!so[so.length - 1]!.alertas.some((x) => /Clima estimado/.test(x)));
+test("dia sem leituras: a chuva do balanço é só a da estação; o que o INMET mediu vira aviso", () => {
+  const r = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, n: 0, et0Externa: 4.2, chuva: 0, chuvaExterna: { mm: 12, fonte: "INMET" } } : d)) });
+  const semAviso = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, n: 0, et0Externa: 4.2, chuva: 0 } : d)) });
+  const u = r[r.length - 1]!;
+  assert.equal(u.deficit, semAviso[semAviso.length - 1]!.deficit);   // o déficit não muda
+  assert.equal(u.chuva, 0);
+  assert.ok(u.alertas.some((x) => x === "A estação não mediu o dia: a chuva entrou como 0.0 mm, mas o INMET mediu 12.0 mm. Confira e, se choveu, lance uma medição de umidade."), u.alertas.join(" | "));
+  // fonte externa seca (ou menor do que a estação): sem aviso
+  const seco = simularBalanco({ ...base, dias: DIAS_PIVO2.map((d) => (d.data === "2026-02-08" ? { ...d, n: 0, et0Externa: 4.2, chuva: 0, chuvaExterna: { mm: 0.4, fonte: "INMET" } } : d)) });
+  assert.ok(!seco[seco.length - 1]!.alertas.some((x) => /não mediu o dia/.test(x)));
 });
 
 test("projeção: com a ET₀ prevista diz quando o déficit passa da lâmina mínima e o déficit ao fim da volta", () => {

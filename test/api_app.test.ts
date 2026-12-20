@@ -1226,12 +1226,11 @@ test("boletim de previsão (__boletim): entra na aba BOLETIM, na previsão guard
   assert.match(amb.post({ s: op, __boletim: { fazenda: "agua viva", cidade: "X", rodada: "06/02/2026", dias } }).erro, /rodada/);
 });
 
-test("estação parada: a chuva do dia sem leitura vem do INMET (dia bem medido) ou do Open-Meteo, e desconta do déficit", () => {
+test("estação parada: a chuva do balanço continua sendo a da estação (0 mm no dia sem leitura); o INMET só vira aviso", () => {
   const amb = pronto();
   const om = JSON.parse(readFileSync(new URL("./fixtures/previsao_openmeteo_modelos.json", import.meta.url), "utf8"));
   amb.respostaHttp = (url) => (url.includes("hourly=") ? { code: 500, corpo: {} } : url.includes("open-meteo") ? { code: 200, corpo: om } : { code: 500, corpo: {} });
-  amb.chamar("atualizarPrevisao");   // previsão guardada em 08/02: traz chuva e ET₀ de 09/02 em diante
-  // a estação parou em 08/02 à tarde; o INMET do município mediu 25 mm em 09/02 (24 horas medidas)
+  amb.chamar("atualizarPrevisao");
   const faz = amb.aba("FAZENDAS"); const cab = faz.getRange(1, 1, 1, faz.getLastColumn()).getValues()[0]!;
   let col = cab.indexOf("Estação INMET (código, ex.: A036)");
   if (col < 0) { col = cab.length; faz.getRange(1, col + 1).setValue("Estação INMET (código, ex.: A036)"); }
@@ -1240,15 +1239,10 @@ test("estação parada: a chuva do dia sem leitura vem do INMET (dia bem medido)
   amb.agoraMs = deLocal("2026-02-10T19:00:00", "America/Sao_Paulo");
   amb.chamar("calcular_", "2026-02-10");
   const bal = amb.aba("BALANCO").objetos().filter((l) => l["Pivô"] === "Pivô 2");
-  const d8 = bal.find((l) => String(l["Data"]).slice(0, 10) === "2026-02-08")!, d9 = bal.find((l) => String(l["Data"]).slice(0, 10) === "2026-02-09")!, d10 = bal.find((l) => String(l["Data"]).slice(0, 10) === "2026-02-10")!;
-  assert.equal(d9["Chuva"], 25);
-  assert.match(String(d9["Alertas"]), /Chuva de 25\.0 mm veio do INMET \(a estação não mediu o dia\)/);
-  assert.ok(Number(d9["Déficit (mm)"]) < Number(d8["Déficit (mm)"]), "a chuva do INMET baixou o déficit: " + d8["Déficit (mm)"] + " → " + d9["Déficit (mm)"]);
-  // 10/02 não tem INMET: vale a chuva passada do Open-Meteo guardada na previsão
-  const prev10 = (amb.chamar("lerPrevisao_") as { dias: { data: string; chuvaMm: number }[] }).dias.find((x) => x.data === "2026-02-10")!;
-  assert.equal(Number(d10["Chuva"]), Math.round(prev10.chuvaMm * 10) / 10 >= 2 ? prev10.chuvaMm : 0);
-  if (prev10.chuvaMm > 0) assert.match(String(d10["Alertas"]), /veio do Open-Meteo/);
-  // aba CLIMA anota a origem
+  const d8 = bal.find((l) => String(l["Data"]).slice(0, 10) === "2026-02-08")!, d9 = bal.find((l) => String(l["Data"]).slice(0, 10) === "2026-02-09")!;
+  assert.equal(Number(d9["Chuva"]), 0);
+  assert.ok(Number(d9["Déficit (mm)"]) > Number(d8["Déficit (mm)"]), "o déficit seguiu subindo: " + d8["Déficit (mm)"] + " → " + d9["Déficit (mm)"]);
+  assert.match(String(d9["Alertas"]), /A estação não mediu o dia: a chuva entrou como 0\.0 mm, mas o INMET mediu 25\.0 mm/);
   const clima9 = amb.aba("CLIMA").objetos().find((l) => String(l["Data"]).slice(0, 10) === "2026-02-09")!;
-  assert.match(String(clima9["Estimado"]), /chuva \(INMET\)/);
+  assert.equal(Number(clima9["Chuva (mm)"]), 0);
 });
