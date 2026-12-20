@@ -17,6 +17,11 @@ feitos sem internet.
   pivô: a linha do **ciclo** (dia do ciclo / total, quantos faltam) e a **fileira de 5 dias**, no estilo data em
   cima e bloco colorido embaixo
   (hoje + 4 dias): ✓ aguenta (déficit em mm), 💧 irrigar (lâmina) ou 🌧 chuva prevista que segura (mm e chance).
+  Acima dos cartões, o cartão **Recomendações · 7 dias**: tabela com os pivôs nas linhas e hoje + 6 dias nas colunas,
+  cada célula com a lâmina (déficit em mm) que o solo pede naquele dia se nada for irrigado até lá (verde abaixo da
+  lâmina mínima, amarelo pede irrigação, vermelho passou da AFD); o cabeçalho traz a chuva prevista de cada dia (mm e
+  chance). O botão **E se chover?** desconta a chuva prevista com chance ≥ 50 % (lembrado no aparelho); a decisão
+  oficial continua sem contar chuva. A coluna dos pivôs fica fixa e a tabela rola de lado no celular.
   Embaixo da fileira, o outro cenário em uma frase: num dia IRRIGAR, "Se não irrigar hoje: dom 14 mm · seg 24 mm ·
   ter 34 mm" (o déficit crescendo); num dia NÃO IRRIGAR com déficit ≥ 2 mm, "Irrigando hoje (5,4 mm): dom 9 mm · seg
   20 mm · ter 30 mm". Aberto, o cartão traz a **recomendação de hoje** (mm líquidos, percentímetro, volta, lâmina

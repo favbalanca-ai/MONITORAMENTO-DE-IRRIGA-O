@@ -299,7 +299,7 @@ test("clima sem previsão: mostra o motivo do LOG e o administrador atualiza pel
   amb.chamar("atualizarPrevisao");   // falha e deixa o motivo no LOG
   const { ctx, page, chamadas } = await abrir(amb);
   await configurarEEntrar(page, "fabiana", "1234");
-  await page.getByRole("link", { name: /Clima/ }).click();
+  await page.locator("#nav").getByRole("link", { name: /Clima/ }).click();
   await page.getByText(/Última tentativa da planilha: .* — erro/).waitFor();
   await page.getByText(/Open-Meteo: HTTP 503/).waitFor();
   // a busca automática (1,5 s depois de sincronizar) falha com a internet "caída" e fica no LOG; espera ela acabar
@@ -631,7 +631,7 @@ test("previsão na tela Hoje e semáforo no cartão do pivô", async () => {
   // Hoje só decide; o clima fica na aba Clima
   await page.getByText(/prev. 2 dias 20,5 mm/).waitFor();
   assert.equal(await page.locator(".card.estacao").count(), 0);
-  await page.getByRole("link", { name: /Clima/ }).click();
+  await page.locator("#nav").getByRole("link", { name: /Clima/ }).click();
   await page.getByText("Próximos dias").waitFor();
   await page.locator("svg[aria-label='Clima da estação']").waitFor();
   const est = await page.locator(".card.estacao").innerText();
@@ -715,6 +715,23 @@ test("previsão na tela Hoje e semáforo no cartão do pivô", async () => {
   assert.match(cen, /Se não irrigar hoje: seg \d+ mm · ter \d+ mm · qua \d+ mm\./);
   const mms = cen.match(/(\d+) mm/g)!.map((x) => parseInt(x));
   assert.ok(mms[0]! < mms[1]! && mms[1]! < mms[2]!, "déficit sobe sem irrigar: " + cen);
+  // tabela de recomendações: pivôs × 7 dias (hoje + 6), lâmina em mm colorida; cabeçalho com a chuva prevista de seg (12 mm, 80%)
+  const tab = page.locator(".card.tab-rec");
+  assert.match(await tab.locator("h2").innerText(), /Recomendações · 7 dias/);
+  assert.equal(await tab.locator("thead tr th, tr:first-child th").count(), 8);
+  assert.match(await tab.locator("th").nth(2).innerText(), /seg\s+09\/02\s+🌧 12 mm · 80%/i);
+  const celulas = async () => (await tab.locator("tr:nth-child(2) .tr-cel").allInnerTexts()).map((t) => parseInt(t));
+  const semChuva = await celulas();
+  assert.equal(semChuva.length, 7);
+  assert.ok(semChuva[0]! >= 27 && semChuva[1]! > semChuva[0]!, "déficit sem chuva só sobe: " + semChuva.join(","));
+  assert.ok((await tab.locator("tr:nth-child(2) .tr-cel.tr-ruim").count()) >= 1, "alguma célula vermelha (passou da AFD)");
+  // "E se chover?": a chuva de seg (12,4 mm, 80%) desconta e o déficit de seg cai em relação ao sem chuva
+  await tab.getByLabel("E se chover?").check();
+  await page.waitForFunction(() => (document.querySelector(".tr-toggle input") as HTMLInputElement).checked);
+  const comChuva = await celulas();
+  assert.equal(comChuva[0], semChuva[0]);
+  assert.ok(comChuva[1]! < semChuva[1]!, "com a chuva de seg a lâmina cai: " + semChuva[1] + " → " + comChuva[1]);
+  await page.getByLabel("E se chover?").uncheck();
   // irrigando bastante hoje, a decisão vira NÃO IRRIGAR e aparece a próxima irrigação prevista
   amb.post({ __login: { login: "jose", pin: "4321" } });
   const s = amb.post({ __login: { login: "jose", pin: "4321" } }).token;
@@ -1026,7 +1043,7 @@ test("boletim Rural Clima: o celular lê o gráfico do PDF, escolhe a cidade e a
     r.fulfill({ status: 200, contentType: "text/javascript", body: readFileSync(join(PDFJS, r.request().url().includes("worker") ? "pdf.worker.min.js" : "pdf.min.js")) });
   });
   await configurarEEntrar(page, "jose", "4321");   // operador também pode importar
-  await page.getByRole("link", { name: /Clima/ }).click();
+  await page.locator("#nav").getByRole("link", { name: /Clima/ }).click();
   await page.getByText("Sem boletim importado").waitFor();
   // 45 dias a partir da rodada (06/02): chuva até 09/02, seco de 10 a 25/02, chuva de novo
   const dias = []; for (let i = 0; i < 45; i++) { const seco = i >= 4 && i <= 19; dias.push({ chuvaMm: seco ? 0 : 12.5, tmin: 20, tmax: seco ? 36 : 29 }); }

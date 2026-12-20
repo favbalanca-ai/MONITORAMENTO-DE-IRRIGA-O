@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-49';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-50';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -655,6 +655,7 @@ V.hoje = function () {
       (c.estimados && c.estimados.length ? '<li>Estação sem dado de ' + esc(c.estimados.join(', ')) + ' — usado o dia vizinho.</li>' : '') + '</ul>' : '') + '</div>';
   const res = reservatoriosResumo();
   if (res.length) h += '<div class="cards">' + res.map(cardReservatorio).join('') + '</div>';
+  h += tabelaRecomendacoes(pivos);
   const ordem = ordenarPivos(pivos);
   h += '<div class="cards">' + ordem.map((p, i) => cardPivo(p, cont.ruim > 1 && semaforo(p) === 'ruim' ? i + 1 : 0)).join('') + '</div>';
   return h || '<div class="card vazio">Nenhum pivô ativo.</div>';
@@ -684,6 +685,49 @@ function ordenarPivos(pivos) {
   });
 }
 /** Totais do dia pra quem está em IRRIGAR: lâmina, m³, energia e custo da volta de hoje de cada pivô. */
+const TAB_CHUVA_KEY = 'irrigacao_tabela_chuva';
+/**
+ * Tabela de recomendações: pivôs nas linhas, hoje + até 6 dias nas colunas, a lâmina (déficit em mm) que cada pivô
+ * pede no dia se nada for irrigado até lá. Verde abaixo da lâmina mínima, amarelo pede irrigação, vermelho passou da AFD.
+ * "E se chover?" desconta a chuva prevista com chance ≥ 50 % (a decisão oficial continua sem contar chuva).
+ */
+function tabelaRecomendacoes(pivos) {
+  const com = pivos.filter((p) => p.decisao && p.decisao !== 'SEM DADOS' && p.projecao && p.projecao.dias && p.projecao.dias.length);
+  if (!com.length) return '';
+  const comChuva = !!ler(TAB_CHUVA_KEY, false);
+  const n = Math.min(6, Math.max.apply(null, com.map((p) => p.projecao.dias.length)));
+  const hoje = DADOS && DADOS.resumo ? DADOS.resumo.dia : hojeIso();
+  const datas = [hoje].concat(com[0].projecao.dias.slice(0, n).map((d) => d.data));
+  // chuva prevista por dia (a maior entre os pivôs da fazenda, normalmente igual pra todos)
+  const chuva = datas.map((dt, i) => {
+    if (!i) return null;
+    let m = null;
+    com.forEach((p) => { const d = p.projecao.dias.find((x) => x.data === dt); if (d && (d.chuvaMm || 0) > 0 && (!m || d.chuvaMm > m.mm)) m = { mm: d.chuvaMm, prob: d.probPct, conta: d.chuvaConta }; });
+    return m;
+  });
+  const cab = '<tr><th class="tr-pivo">Pivô</th>' + datas.map((dt, i) => '<th' + (i ? '' : ' class="tr-hoje"') + '><small>' + esc(diaSemana(dt)) + '</small>' + esc(dataBr(dt)) +
+    (i ? (chuva[i] ? '<i class="tr-chuva">🌧 ' + br(chuva[i].mm, 0) + ' mm' + (chuva[i].prob != null ? ' · ' + br(chuva[i].prob, 0) + '%' : '') + '</i>' : '<i class="tr-chuva tr-sol">☀</i>') : '<i class="tr-chuva">hoje</i>') + '</th>').join('') + '</tr>';
+  const linhas = com.map((p) => {
+    const ds = p.projecao.dias;
+    const vals = [p.deficit];
+    let def = p.deficit;
+    for (let i = 0; i < n; i++) {
+      const d = ds[i]; if (!d) { vals.push(null); continue; }
+      if (!comChuva) { vals.push(d.deficit); continue; }
+      // ETc do dia = quanto o déficit "sem chuva" subiu; com chuva, desconta o que a previsão conta
+      const etc = Math.max(0, d.deficit - (i ? ds[i - 1].deficit : p.deficit));
+      def = Math.max(0, Math.min(p.cad || Infinity, def + etc - (d.chuvaConta || 0)));
+      vals.push(def);
+    }
+    const cls = (v) => v == null ? '' : v >= p.afd ? 'tr-ruim' : p.laminaMinimaMm != null && v >= p.laminaMinimaMm ? 'tr-irrigar' : 'tr-ok';
+    return '<tr><td class="tr-pivo"><b>' + esc(p.nome) + '</b><small>' + esc(p.cultura) + (p.laminaMinimaMm != null ? ' · mín. ' + br(p.laminaMinimaMm, 0) : '') + '</small></td>' +
+      vals.map((v, i) => '<td' + (i ? '' : ' class="tr-hoje"') + '>' + (v == null ? '' : '<span class="tr-cel ' + cls(v) + '">' + br(v, 0) + ' mm</span>') + '</td>').join('') + '</tr>';
+  }).join('');
+  return '<div class="card tab-rec"><div class="row"><h2>' + ico('calendario') + ' Recomendações · ' + (n + 1) + ' dias</h2>' +
+    '<label class="tr-toggle"><input type="checkbox" data-act="tab-chuva"' + (comChuva ? ' checked' : '') + '> E se chover?</label></div>' +
+    '<div class="tab-rolagem"><table class="tabela-rec">' + cab + linhas + '</table></div>' +
+    '<p class="muted tr-nota">Lâmina (mm) que o solo pede em cada dia se nada for irrigado até lá' + (comChuva ? ', descontando a chuva prevista com chance ≥ 50%' : '; a chuva prevista fica só no cabeçalho') + '. Verde: abaixo da lâmina mínima · amarelo: irrigar · vermelho: passou da AFD.</p></div>';
+}
 function totaisHoje(pivos) {
   const irr = pivos.filter((p) => p.decisao === 'IRRIGAR');
   if (!irr.length) return '';
@@ -2859,6 +2903,7 @@ document.addEventListener('click', async (ev) => {
   else if (act === 'rosa-24h') { ROSA = null; route({ manterRolagem: true }); }
   else if (act === 'hist-csv') { if (HIST) csvHist(HIST); }
   else if (act === 'lancei') { const c = a.parentElement.querySelector('.lancei-conf'); c.hidden = !c.hidden; a.hidden = !c.hidden; }
+  else if (act === 'tab-chuva') { grava(TAB_CHUVA_KEY, a.checked); route({ manterRolagem: true }); }
   else if (act === 'medicao-lancar') { PREENCHER_LANC = { pivo: a.dataset.pivo, mm: Number(a.dataset.mm), data: a.dataset.data, obs: 'pela medição de ' + dataBr(a.dataset.med) }; location.hash = '#/lancar'; }
   else if (act === 'lancei-nao') { const w = a.closest('.lancei'); w.querySelector('.lancei-conf').hidden = true; w.querySelector('[data-act="lancei"]').hidden = false; }
   else if (act === 'lancei-ok') {

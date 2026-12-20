@@ -220,6 +220,24 @@ h1,h2,h3{letter-spacing:-.01em}
 .lancei-feito{margin-top:10px;font-size:13px;color:var(--green)}
 .lancei-feito b{color:var(--ink)}
 /* totais do dia e ordem no cartão-resumo */
+/* tabela de recomendações: pivôs × dias */
+.tab-rec h2{display:flex;align-items:center;gap:6px}
+.tr-toggle{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+.tr-toggle input{width:18px;height:18px;accent-color:var(--blue,#1565c0)}
+.tab-rolagem{overflow-x:auto;margin:8px -4px 0;padding:0 4px;-webkit-overflow-scrolling:touch}
+.tabela-rec{border-collapse:separate;border-spacing:4px 6px;min-width:100%;font-size:13px}
+.tabela-rec th{font-weight:600;color:var(--muted);font-size:12px;text-align:center;min-width:64px;vertical-align:bottom;padding:0 0 2px}
+.tabela-rec th small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.03em}
+.tabela-rec th .tr-chuva{display:block;font-style:normal;font-size:10.5px;color:var(--blue,#1565c0);font-weight:600;margin-top:2px;white-space:nowrap}
+.tabela-rec th .tr-sol{color:var(--amber,#b7791f)}
+.tabela-rec .tr-pivo{text-align:left;position:sticky;left:0;background:var(--card);z-index:1;min-width:92px;max-width:120px;padding-right:6px}
+.tabela-rec td.tr-pivo b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabela-rec td.tr-pivo small{display:block;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabela-rec td{text-align:center;padding:0}
+.tr-cel{display:block;border-radius:8px;padding:9px 4px;font-weight:700;font-size:13.5px;white-space:nowrap;color:#15202b}
+.tr-cel.tr-ok{background:#7bd389}.tr-cel.tr-irrigar{background:#f6d860}.tr-cel.tr-ruim{background:#ff8a80}
+.tabela-rec .tr-hoje .tr-cel{outline:2px solid var(--ink);outline-offset:-2px}
+.tr-nota{font-size:11.5px;margin-top:6px}
 .totais-hoje{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.18)}
 .totais-hoje .tot-rot{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.8;margin-right:2px}
 .totais-hoje .tot-ordem{flex-basis:100%;font-size:12.5px;margin-top:2px}
