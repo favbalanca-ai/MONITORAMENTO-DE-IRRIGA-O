@@ -164,6 +164,25 @@ test("Irricontrol: Excel na pasta IRRICONTROL vira irrigação por dia, sem dupl
   assert.equal(sem.ok, true);
   assert.equal(sem.importacao.importados.length, 1);
   assert.ok(sem.resumo);
+
+  // duas pastas IRRICONTROL (uma vazia ao lado da planilha, outra com os Excel, como a da outra conta): vale a que tem arquivos
+  const outraPasta = amb.raiz.createFolder("IRRICONTROL");
+  const vazia = amb.pastaApp.pastas.find((p) => p.nome === "IRRICONTROL")!;
+  vazia.arquivos.splice(0);
+  const a2 = outraPasta.createFile("Resumo Pivô 2.xlsx", ""); a2.bytes = xlsxIrricontrol("F", "Pivô 2");
+  assert.equal(amb.chamar<any>("importarIrricontrol", true).importados[0].arquivo, "Resumo Pivô 2.xlsx");
+  // link da pasta na CONFIG APP manda em tudo
+  const cfg = amb.aba("CONFIG APP");
+  const linha = cfg.dados.findIndex((l) => l[0] === "PASTA IRRICONTROL") + 1;
+  assert.ok(linha > 0, "CONFIG APP tem PASTA IRRICONTROL");
+  const especifica = amb.raiz.createFolder("Pivôs da fazenda");
+  const a3 = especifica.createFile("P2.xlsx", ""); a3.bytes = xlsxIrricontrol("F", "Pivô 2");
+  cfg.set(linha, 2, "https://drive.google.com/drive/folders/" + especifica.getId() + "?usp=sharing");
+  const r4 = amb.chamar<any>("importarIrricontrol", true);
+  assert.equal(r4.pasta, "Pivôs da fazenda");
+  assert.equal(r4.importados[0].arquivo, "P2.xlsx");
+  cfg.set(linha, 2, "pasta do joão");
+  assert.throws(() => amb.chamar("importarIrricontrol", true), /cole o link da pasta/);
 });
 
 test("cadastro com erro não calcula e explica o problema", () => {

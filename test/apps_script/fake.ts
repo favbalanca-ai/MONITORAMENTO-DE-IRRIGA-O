@@ -129,12 +129,15 @@ export class FakeFile {
   makeCopy(nome: string, pasta: FakeFolder) { const f = new FakeFile(nome, this.bytes, pasta, this.mime); pasta.arquivos.push(f); return f; }
 }
 
+let PROXIMO_ID_PASTA = 1;
 class FakeFolder {
   readonly nome: string;
+  readonly id: string;
   pastas: FakeFolder[] = [];
   arquivos: FakeFile[] = [];
-  constructor(nome: string) { this.nome = nome; }
+  constructor(nome: string) { this.nome = nome; this.id = "PASTA_" + PROXIMO_ID_PASTA++; }
   getName() { return this.nome; }
+  getId() { return this.id; }
   getFoldersByName(n: string) { return iterador(this.pastas.filter((p) => p.nome === n)); }
   createFolder(n: string) { const p = new FakeFolder(n); this.pastas.push(p); return p; }
   createFile(...args: [string | FakeBlob] | [string, string]) {
@@ -147,6 +150,7 @@ class FakeFolder {
   }
   /** Todas as subpastas com esse nome, em qualquer nível (como DriveApp.getFoldersByName). */
   buscarPastas(n: string): FakeFolder[] { return this.pastas.flatMap((p) => (p.nome === n ? [p] : []).concat(p.buscarPastas(n))); }
+  todasPastas(): FakeFolder[] { return this.pastas.flatMap((p) => [p].concat(p.todasPastas())); }
   getFilesByName(n: string) { return iterador(this.arquivos.filter((f) => f.nome === n && !f.lixeira)); }
   getFiles() { return iterador(this.arquivos.filter((f) => !f.lixeira)); }
 }
@@ -298,6 +302,7 @@ export function criarAmbiente(): Ambiente {
       getFileById: () => arquivoPlanilha,
       getRootFolder: () => raiz,
       getFoldersByName: (n: string) => iterador(raiz.buscarPastas(n)),
+      getFolderById: (id: string) => { const p = raiz.todasPastas().find((x) => x.id === id); if (!p) throw new Error("No item with the given ID could be found."); return p; },
     },
   };
   const ctx = vm.createContext(globais);

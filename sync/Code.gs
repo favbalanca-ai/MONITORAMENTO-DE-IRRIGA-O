@@ -2234,10 +2234,27 @@ function menuImportarMeteo() {
  */
 var PROP_IRRICONTROL = "IRRICONTROL_IMPORTADOS";
 
-/** Pasta IRRICONTROL em qualquer lugar do Drive; se não existir e `criar`, nasce ao lado da planilha. */
+/**
+ * Pasta dos Excel: a da CONFIG APP → PASTA IRRICONTROL (link ou ID, pode ser pasta compartilhada de
+ * outra conta); senão a pasta chamada IRRICONTROL que tiver .xlsx (ou a primeira que houver); senão,
+ * se `criar`, nasce ao lado da planilha.
+ */
 function pastaIrricontrol_(criar) {
+  var cfg = configApp_("PASTA IRRICONTROL");
+  if (cfg) {
+    var m = cfg.match(/\/folders\/([-\w]+)/) || (/^[-\w]+$/.test(cfg) ? [cfg, cfg] : null);
+    if (!m) throw new Error("CONFIG APP → PASTA IRRICONTROL: cole o link da pasta do Drive (…/folders/ID).");
+    try { return DriveApp.getFolderById(m[1]); } catch (e) { throw new Error("CONFIG APP → PASTA IRRICONTROL: não consegui abrir a pasta (compartilhe-a com a conta dona da planilha): " + e.message); }
+  }
   var it = DriveApp.getFoldersByName(PASTA_IRRICONTROL);
-  if (it.hasNext()) return it.next();
+  var primeira = null;
+  while (it.hasNext()) {
+    var pasta = it.next();
+    if (!primeira) primeira = pasta;
+    var fs = pasta.getFiles();
+    while (fs.hasNext()) if (ehExcel_(fs.next())) return pasta;
+  }
+  if (primeira) return primeira;
   return criar ? pastaDoApp_(PASTA_IRRICONTROL) : null;
 }
 
@@ -2428,7 +2445,7 @@ function aviso_(texto) {
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-33";
+var VERSAO_SERVIDOR = "2026.10.16-34";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;
@@ -3472,6 +3489,7 @@ var CONFIG_APP_PADRAO = [
   ["COPERNICUS CAMADA COR NATURAL", "TRUE_COLOR", "ID da camada de cor natural."],
   ["SINAL VENTO OESTE %", "40", "Sinais da estação: a partir de quantos % do dia com vento de oeste (SW a NW) o dia conta como \"vento de oeste\"."],
   ["SINAL QUEDA PRESSAO HPA", "2", "Sinais da estação: queda mínima da pressão em 24 h (hPa) para contar como \"pressão caindo\"."],
+  ["PASTA IRRICONTROL", "", "Link (ou ID) da pasta do Drive onde ficam os Excel da Irricontrol, se ela estiver em outra conta ou tiver outro nome. Vazio = a pasta chamada IRRICONTROL que tiver arquivos .xlsx (senão, a que fica ao lado desta planilha)."],
   ["SINAL VENTO NORTE %", "40", "Sinais da estação: a partir de quantos % do dia com vento do norte (NNW a NNE) o dia conta como \"vento norte\" (sinal de seca)."],
 ];
 

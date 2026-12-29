@@ -173,8 +173,9 @@ Se o relatório falhar, chega um e-mail "⚠️ Manejo: relatório não saiu" co
 - **UMIDADE**: data, pivô, umidade na raiz (%), camada profunda (%), tensão (kPa), fonte. A medição substitui o déficit calculado daquele dia. A diferença entre a conta e a medição (+ = solo mais úmido) vai na coluna Alertas do BALANCO quando passa de 5 mm e segue para o app em `resumo.pivos[].ultimaMedicao.diferencaMm`, que sugere lançar a irrigação que faltou.
 - Lançou algo atrasado? **Enviar relatório agora** recalcula tudo e reenvia.
 - **Irrigações pela Irricontrol** (pivôs com controlador Irricontrol): na plataforma, abra o pivô → Resumo de Operações →
-  **EXCEL** e salve o arquivo na pasta **IRRICONTROL** do Drive (qualquer lugar do Drive; se não existir, a instalação cria
-  uma ao lado da planilha). De hora em hora o script lê os arquivos novos ou alterados (aba "Consumo Irrigado") e grava
+  **EXCEL** e salve o arquivo na pasta **IRRICONTROL** do Drive (qualquer lugar do Drive da conta dona da planilha; se não
+  existir, a instalação cria uma ao lado da planilha; havendo mais de uma, vale a que tem `.xlsx`). Pasta em **outra conta**
+  ou com outro nome: compartilhe-a com a conta dona da planilha e cole o link em `CONFIG APP → PASTA IRRICONTROL`. De hora em hora o script lê os arquivos novos ou alterados (aba "Consumo Irrigado") e grava
   uma linha por pivô e dia em IRRIGACOES, com `Por = Irricontrol` e id `irc-<pivô>-<AAAAMMDD>` — reimportar o mesmo
   arquivo regrava a mesma linha, nunca duplica. Conta:
   - a lâmina da Irricontrol vale só no pedaço do círculo percorrido; a lâmina do dia é `lâmina × graus percorridos ÷ 360`
