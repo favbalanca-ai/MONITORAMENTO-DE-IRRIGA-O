@@ -68,6 +68,7 @@ var COLUNAS_FAZENDAS = [
 
 var PASTA_BACKUP = "BACKUP";
 var PASTA_RELATORIOS = "RELATORIOS";
+var PASTA_IRRICONTROL = "IRRICONTROL";
 var BACKUPS_MANTIDOS = 30;
 var LIMITE_EXECUCAO_MS = 4.5 * 60 * 1000; // o Apps Script corta em 6 min
 
@@ -180,6 +181,7 @@ function onOpen() {
     .addItem("Testar conexão Ecowitt", "testarEcowitt")
     .addItem("Recuperar buracos (período)", "menuRecuperarPeriodo")
     .addItem("Importar METEO de outra planilha", "menuImportarMeteo")
+    .addItem("⬇ Importar irrigações da Irricontrol (pasta IRRICONTROL)", "menuIrricontrol")
     .addItem("🌧 Atualizar previsão do tempo", "menuPrevisao")
     .addItem("🌧 Estações INMET próximas", "menuEstacoesInmet")
     .addItem("🌧 Baixar medições do INMET", "menuClimaInmet")
@@ -250,6 +252,7 @@ function instalar() {
   ss.setSpreadsheetTimeZone(cfg.fuso);
   pastaDoApp_(PASTA_BACKUP);
   pastaDoApp_(PASTA_RELATORIOS);
+  pastaIrricontrol_(true);
   recriarGatilhos_(cfg.fuso);
   log_("instalar", "ok", "Abas, pastas e gatilhos prontos.");
   aviso_("Instalado. Agora: menu 💧 Manejo → 2. Configurar chaves Ecowitt. Depois revise as abas ESTACAO e PIVOS.");
@@ -266,7 +269,7 @@ function criarAbaSeFaltar_(ss, nome, cabecalho) {
 }
 
 function recriarGatilhos_(fuso) {
-  var nossos = ["coletar", "recuperarRecentes", "relatorioDiario", "backupDiario", "continuarRecuperacao", "atualizarPrevisao"];
+  var nossos = ["coletar", "recuperarRecentes", "relatorioDiario", "backupDiario", "continuarRecuperacao", "atualizarPrevisao", "importarIrricontrol"];
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (nossos.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
@@ -276,6 +279,7 @@ function recriarGatilhos_(fuso) {
   ScriptApp.newTrigger("relatorioDiario").timeBased().atHour(18).nearMinute(20).everyDays(1).inTimezone(fuso).create();
   ScriptApp.newTrigger("backupDiario").timeBased().atHour(4).everyDays(1).inTimezone(fuso).create();
   ScriptApp.newTrigger("atualizarPrevisao").timeBased().everyHours(3).create();
+  ScriptApp.newTrigger("importarIrricontrol").timeBased().everyHours(1).create();
 }
 
 /** Tira espaços, quebras de linha e caracteres invisíveis que vêm junto ao copiar. */
@@ -2220,6 +2224,136 @@ function menuImportarMeteo() {
   aviso_(n + " leitura(s) importada(s).");
 }
 
+
+/* ============================ IRRICONTROL ============================ */
+/*
+ * A dona salva o Excel "Resumo de Operações" de cada pivô (botão EXCEL da Irricontrol) na pasta
+ * IRRICONTROL do Drive. De hora em hora o script lê os arquivos novos ou alterados, converte as
+ * voltas em irrigação por dia (Motor.irrigacoesPorDia: fração do círculo × lâmina × eficiência)
+ * e grava na aba IRRIGACOES com id "irc-<pivô>-<AAAAMMDD>": reimportar regrava a mesma linha.
+ */
+var PROP_IRRICONTROL = "IRRICONTROL_IMPORTADOS";
+
+/** Pasta IRRICONTROL em qualquer lugar do Drive; se não existir e `criar`, nasce ao lado da planilha. */
+function pastaIrricontrol_(criar) {
+  var it = DriveApp.getFoldersByName(PASTA_IRRICONTROL);
+  if (it.hasNext()) return it.next();
+  return criar ? pastaDoApp_(PASTA_IRRICONTROL) : null;
+}
+
+function ehExcel_(arquivo) {
+  return /\.xlsx$/i.test(arquivo.getName()) || /spreadsheetml/.test(String(arquivo.getMimeType() || ""));
+}
+
+/** Pivô da aba PIVOS com o mesmo nome do arquivo da Irricontrol ("Pivô 120" = "PIVO 120" = "P120"). */
+function pivoDaIrricontrol_(pivos, nomePivo, nomeFazenda) {
+  var chave = Motor.chavePivoIrricontrol(nomePivo);
+  if (!chave) return null;
+  var c = pivos.filter(function (p) { return Motor.chavePivoIrricontrol(p.nome) === chave; });
+  if (c.length > 1 && nomeFazenda) {
+    var cf = chaveFazenda_(nomeFazenda);
+    var daFazenda = c.filter(function (p) { return cf.indexOf(p.chaveFazenda) >= 0 || p.chaveFazenda.indexOf(cf) >= 0; });
+    if (daFazenda.length) c = daFazenda;
+  }
+  return c[0] || null;
+}
+
+/** Um arquivo da Irricontrol → linhas na aba IRRIGACOES. Devolve o resumo do que entrou. */
+function importarArquivoIrricontrol_(arquivo, pivos, hoje) {
+  var partes = Utilities.unzip(arquivo.getBlob().setContentType("application/zip"));
+  var r = Motor.lerResumoIrricontrol(partes.map(function (b) { return { nome: b.getName(), texto: b.getDataAsString() }; }));
+  var nomePivo = r.pivo || arquivo.getName().replace(/\.xlsx$/i, "").replace(/^resumo\s*/i, "");
+  var p = pivoDaIrricontrol_(pivos, nomePivo, r.fazenda);
+  if (!p) throw new Error("pivô \"" + nomePivo + "\" do arquivo não está na aba PIVOS (o nome precisa ser parecido, ex.: PIVO 120).");
+  if (p.semBalanco) throw new Error(p.nome + " é um talhão sem balanço: não recebe irrigação.");
+  var eq = p.equipamento || {};
+  var dias = Motor.irrigacoesPorDia(r.voltas, { eficienciaPct: eq.eficienciaPct, anguloPivoGraus: eq.anguloGraus, tempoVolta100H: eq.tempoVolta100H })
+    .filter(function (d) { return d.data <= hoje; });
+
+  var g = linhasLancamento_(ABA.IRRIGACOES);
+  var porId = {}, manuais = {};
+  g.linhas.forEach(function (l, i) {
+    var id = String(l[g.g.id - 1]);
+    porId[id] = i;
+    if (id.indexOf("irc-") !== 0 && String(l[1]).trim().toLowerCase() === p.nome.toLowerCase()) manuais[dataIso_(l[0], lerEstacao_().fuso)] = true;
+  });
+  var novas = [], regravadas = 0, total = 0, comManual = [];
+  dias.forEach(function (d) {
+    var id = Motor.idIrrigacaoIrricontrol(p.nome, d.data);
+    var obs = "Irricontrol: " + d.voltas + " volta(s), " + d.horas + " h, " + d.grausPercorridos + "° do círculo, " + d.brutaMm + " mm brutos";
+    var linha = [d.data, p.nome, d.liquidaMm, T_(obs)];
+    while (linha.length < g.g.cab.length) linha.push("");
+    linha[g.g.por - 1] = "Irricontrol";
+    linha[g.g.id - 1] = id;
+    if (g.g.fazenda > 0) linha[g.g.fazenda - 1] = p.fazenda;
+    total += d.liquidaMm;
+    if (manuais[d.data]) comManual.push(d.data);
+    if (porId[id] !== undefined) {
+      var atual = g.linhas[porId[id]];
+      if (Number(atual[2]) !== d.liquidaMm || String(atual[3]) !== obs) { g.g.aba.getRange(porId[id] + 2, 1, 1, linha.length).setValues([linha]); regravadas++; }
+    } else {
+      novas.push(linha);
+    }
+  });
+  if (novas.length) g.g.aba.getRange(g.g.aba.getLastRow() + 1, 1, novas.length, g.g.cab.length).setValues(novas);
+  return { arquivo: arquivo.getName(), pivo: p.nome, periodo: r.periodo, voltas: r.voltas.length, dias: dias.length, novas: novas.length, regravadas: regravadas,
+    mmLiquidos: Math.round(total * 10) / 10, comManual: comManual };
+}
+
+/**
+ * Gatilho de hora em hora (e menu/app com `forcar`): importa os Excel novos ou alterados da pasta
+ * IRRICONTROL. Arquivo já importado (mesmo nome e data de alteração) é pulado, salvo com `forcar`.
+ */
+function importarIrricontrol(forcar) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, erro: "Planilha ocupada; tente de novo em instantes." };
+  try {
+    var pasta = pastaIrricontrol_(true);
+    var props = PropertiesService.getScriptProperties();
+    var vistos = {};
+    try { vistos = JSON.parse(props.getProperty(PROP_IRRICONTROL) || "{}"); } catch (e) { vistos = {}; }
+    var pivos = lerPivos_(lerEstacao_());
+    var hoje = hojeLocal_();
+    var res = { ok: true, pasta: pasta.getName(), arquivos: 0, importados: [], erros: [], pulados: 0 };
+    var it = pasta.getFiles();
+    while (it.hasNext()) {
+      var f = it.next();
+      if (!ehExcel_(f)) continue;
+      res.arquivos++;
+      var marca = f.getName() + "|" + f.getLastUpdated().getTime();
+      if (!forcar && vistos[f.getId()] === marca) { res.pulados++; continue; }
+      try {
+        var r = importarArquivoIrricontrol_(f, pivos, hoje);
+        res.importados.push(r);
+        vistos[f.getId()] = marca;
+        log_("irricontrol", "ok", r.arquivo + " → " + r.pivo + ": " + r.dias + " dia(s), " + r.mmLiquidos + " mm líquidos (" + r.novas + " novo(s), " + r.regravadas + " regravado(s))" +
+          (r.comManual.length ? "; já tinham lançamento manual: " + r.comManual.join(", ") : ""));
+      } catch (e) {
+        res.erros.push({ arquivo: f.getName(), erro: e.message });
+        vistos[f.getId()] = marca;   // não insiste a cada hora; o menu/app (forçar) tenta de novo
+        log_("irricontrol", "erro", f.getName() + ": " + e.message);
+      }
+    }
+    props.setProperty(PROP_IRRICONTROL, JSON.stringify(vistos));
+    if (res.importados.some(function (r) { return r.novas || r.regravadas; })) {
+      try { calcular_(null); } catch (e2) { log_("irricontrol", "erro", "recalculo: " + e2.message); res.avisoRecalculo = e2.message; }
+    }
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Menu: importa tudo de novo e mostra o resultado. */
+function menuIrricontrol() {
+  var r = importarIrricontrol(true);
+  if (!r.ok) { aviso_("❌ " + r.erro); return; }
+  var linhas = r.importados.map(function (x) {
+    return "✅ " + x.arquivo + " → " + x.pivo + ": " + x.dias + " dia(s), " + x.mmLiquidos + " mm líquidos" + (x.comManual.length ? "\n   ⚠️ já tinham lançamento manual: " + x.comManual.join(", ") : "");
+  }).concat(r.erros.map(function (x) { return "❌ " + x.arquivo + ": " + x.erro; }));
+  aviso_(r.arquivos ? linhas.join("\n") : "A pasta IRRICONTROL não tem nenhum arquivo .xlsx.\n\nNa Irricontrol: Resumo de Operações → EXCEL, e salve o arquivo na pasta IRRICONTROL do Drive.");
+}
+
 /* ============================ DRIVE E UTILIDADES ============================ */
 
 /** Subpasta dentro da pasta onde está esta planilha (cria se não existir). */
@@ -2290,11 +2424,11 @@ function aviso_(texto) {
  * O endereço /exec vai na tela ⚙️ Sincronizar do app (nunca no GitHub).
  *
  * doGet  ?acao=dados | hash | historico&pivo=&dias= | usuarios     (&s=<sessão>)
- * doPost {__login} {__lancamento} {__apagar} {__recalcular} {__previsao} {__previsaoDados} {__boletim} {__pivo} {__reservatorio} {__usuario} {__trocarPin} {__push} {__pushSair}
+ * doPost {__login} {__lancamento} {__apagar} {__recalcular} {__previsao} {__previsaoDados} {__boletim} {__pivo} {__reservatorio} {__usuario} {__trocarPin} {__push} {__pushSair} {__irricontrol}
  *        — um tipo por pedido, com a sessão em "s". Content-Type text/plain (sem preflight).
  * =================================================================================== */
 
-var VERSAO_SERVIDOR = "2026.10.16-32";
+var VERSAO_SERVIDOR = "2026.10.16-33";
 var LOGIN_TENTATIVAS = 5;
 var LOGIN_BLOQUEIO_MIN = 10;
 var SESSAO_DIAS = 30;
@@ -2415,6 +2549,11 @@ function doPost(e) {
       return json_(gravarUsuario_(d));
     }
     if (tipo === "__trocarPin") return json_(trocarPin_(u, d.atual, d.novo));
+    if (tipo === "__irricontrol") {
+      exigirAdmin_(u);
+      var ri = importarIrricontrol(true);
+      return json_({ ok: true, importacao: ri, resumo: lerResumo_(), hash: hashDados_() });
+    }
     return json_({ ok: false, erro: "Tipo de gravação desconhecido: " + tipo });
   } catch (err) {
     return json_({ ok: false, erro: err.message });

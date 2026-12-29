@@ -2735,6 +2735,222 @@ var Motor = (function () {
           lacunas.push({ de: marco, ate: fim });
       return lacunas;
   }
+  // ---- src/coletor/irricontrol.ts ----
+  /**
+   * Leitura do "Resumo de Operações" exportado pela Irricontrol (Excel) e conversão das voltas
+   * do pivô em irrigações diárias para o balanço hídrico.
+   *
+   * O arquivo .xlsx é um zip; quem descompacta é quem chama (Utilities.unzip no Apps Script,
+   * zlib nos testes). Aqui só se lê o XML das planilhas: a aba "Infos" diz fazenda, pivô e período,
+   * e a aba "Consumo Irrigado" traz uma volta por linha (início, fim, ângulo inicial e final,
+   * horas e lâmina aplicada onde o pivô passou).
+   *
+   * Regras:
+   *  - a lâmina da Irricontrol vale só no pedaço do círculo percorrido; o balanço quer a média da
+   *    área, então multiplica pela fração do círculo (ângulo percorrido ÷ ângulo total do pivô);
+   *  - a volta entra no dia em que termina; se termina depois das 18h, entra no dia seguinte
+   *    (janela do balanço: 18h às 18h);
+   *  - o relatório não diz o sentido do giro: se o pivô fosse para a frente numa velocidade
+   *    impossível (ex.: 300° em 3 h), ele andou de ré, e o que vale é o ângulo de ré; se nem de ré
+   *    dá, a linha é um ajuste e é descartada;
+   *  - lâmina líquida = bruta × eficiência do equipamento.
+   */
+  /** Velocidade máxima plausível do pivô (°/h) quando o cadastro não tem o tempo da volta a 100%. */
+  const VELOCIDADE_MAX_PADRAO_GRAUS_H = 60;
+  /** Folga sobre a velocidade a 100% (paradas curtas, arredondamentos do relatório). */
+  const FOLGA_VELOCIDADE = 1.25;
+  /** Hora local a partir da qual a volta já conta para o dia seguinte (janela do balanço). */
+  const HORA_VIRADA_DIA = 18;
+  const NOME_ABA_VOLTAS = "consumo irrigado";
+  const NOME_ABA_INFOS = "infos";
+  function decodificarXml(s) {
+      return s
+          .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/&#(\d+);/g, (_m, d) => String.fromCharCode(Number(d)))
+          .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  }
+  function atributo(tag, nome) {
+      const m = new RegExp(`\\s${nome}="([^"]*)"`).exec(tag);
+      return m ? decodificarXml(m[1]) : "";
+  }
+  /** Letras da célula ("AB12" → coluna 28, base 1). */
+  function colunaDaRef(ref) {
+      let c = 0;
+      for (const ch of ref.replace(/\d+$/, "").toUpperCase())
+          c = c * 26 + (ch.charCodeAt(0) - 64);
+      return c;
+  }
+  /** Texto de cada planilha pelo nome da aba (workbook.xml + rels → caminho do XML). */
+  function abasDoXlsx(arquivos) {
+      const por = new Map(arquivos.map((a) => [a.nome.replace(/^\//, ""), a.texto]));
+      const workbook = por.get("xl/workbook.xml");
+      const rels = por.get("xl/_rels/workbook.xml.rels");
+      if (!workbook || !rels)
+          throw new Error("Arquivo não é uma planilha Excel (.xlsx).");
+      const alvoPorRel = new Map();
+      for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+          const alvo = atributo(m[0], "Target");
+          alvoPorRel.set(atributo(m[0], "Id"), alvo.replace(/^\//, "").replace(/^(?!xl\/)/, "xl/"));
+      }
+      const out = new Map();
+      for (const m of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+          const nome = atributo(m[0], "name");
+          const rid = atributo(m[0], "r:id") || atributo(m[0], "id");
+          const caminho = alvoPorRel.get(rid);
+          const texto = caminho ? por.get(caminho) : undefined;
+          if (texto)
+              out.set(nome.trim().toLowerCase(), texto);
+      }
+      return out;
+  }
+  /** Strings compartilhadas (quando o gerador usa sharedStrings em vez de inlineStr). */
+  function stringsCompartilhadas(arquivos) {
+      const ss = arquivos.find((a) => a.nome.replace(/^\//, "") === "xl/sharedStrings.xml");
+      if (!ss)
+          return [];
+      return Array.from(ss.texto.matchAll(/<si>([\s\S]*?)<\/si>/g)).map((m) => Array.from(m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)).map((t) => decodificarXml(t[1])).join(""));
+  }
+  /** Linhas da planilha como matriz (células vazias = ""). Números viram number, texto vira string. */
+  function linhasDaPlanilha(xml, compartilhadas = []) {
+      const linhas = [];
+      for (const r of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+          const linha = [];
+          for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+              const tag = `<c${c[1]}>`;
+              const col = colunaDaRef(atributo(tag, "r"));
+              const tipo = atributo(tag, "t");
+              const corpo = c[2] ?? "";
+              let valor = "";
+              if (tipo === "inlineStr") {
+                  valor = Array.from(corpo.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)).map((t) => decodificarXml(t[1])).join("");
+              }
+              else {
+                  const v = /<v>([\s\S]*?)<\/v>/.exec(corpo);
+                  if (v) {
+                      if (tipo === "s")
+                          valor = compartilhadas[Number(v[1])] ?? "";
+                      else if (tipo === "str" || tipo === "e")
+                          valor = decodificarXml(v[1]);
+                      else if (tipo === "b")
+                          valor = v[1] === "1" ? "VERDADEIRO" : "FALSO";
+                      else
+                          valor = Number(v[1]);
+                  }
+              }
+              if (col > 0) {
+                  while (linha.length < col - 1)
+                      linha.push("");
+                  linha[col - 1] = valor;
+              }
+          }
+          linhas.push(linha);
+      }
+      return linhas;
+  }
+  /** "10/10/2026, 21:30:37" → "2026-10-10T21:30:37". Aceita também sem segundos. */
+  function dataHoraIrricontrol(texto) {
+      const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})\D+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(texto));
+      if (!m)
+          return null;
+      const p = (x) => x.padStart(2, "0");
+      return `${m[3]}-${p(m[2])}-${p(m[1])}T${p(m[4])}:${m[5]}:${m[6] ?? "00"}`;
+  }
+  const numeroCelula = (v) => {
+      if (typeof v === "number")
+          return isFinite(v) ? v : null;
+      const n = Number(String(v).replace(",", "."));
+      return v !== "" && isFinite(n) ? n : null;
+  };
+  /** Lê fazenda, pivô, período e as voltas do Excel da Irricontrol já descompactado. */
+  function lerResumoIrricontrol(arquivos) {
+      const abas = abasDoXlsx(arquivos);
+      const comp = stringsCompartilhadas(arquivos);
+      const xmlVoltas = abas.get(NOME_ABA_VOLTAS);
+      if (!xmlVoltas)
+          throw new Error('A planilha não tem a aba "Consumo Irrigado" do Resumo de Operações da Irricontrol.');
+      const infos = abas.has(NOME_ABA_INFOS) ? linhasDaPlanilha(abas.get(NOME_ABA_INFOS), comp) : [];
+      const cabInfos = infos[0] ?? [];
+      const texto = (v) => String(v ?? "").trim();
+      const linhas = linhasDaPlanilha(xmlVoltas, comp);
+      const cab = (linhas[0] ?? []).map((x) => texto(x).toLowerCase().replace(/\s+/g, " "));
+      const col = (prefixo) => cab.findIndex((h) => h.indexOf(prefixo) === 0);
+      const cIni = col("início") >= 0 ? col("início") : col("inicio");
+      const cFim = col("fim"), cA0 = col("ângulo inicial"), cA1 = col("ângulo final"), cH = col("total"), cL = col("lâmina");
+      if ([cIni, cFim, cA0, cA1, cH, cL].some((c) => c < 0))
+          throw new Error('A aba "Consumo Irrigado" não tem as colunas esperadas (Início, Fim, Ângulo inicial, Ângulo final, Total, Lâmina).');
+      const voltas = [];
+      for (const l of linhas.slice(1)) {
+          const inicio = dataHoraIrricontrol(texto(l[cIni])), fim = dataHoraIrricontrol(texto(l[cFim]));
+          const a0 = numeroCelula(l[cA0] ?? ""), a1 = numeroCelula(l[cA1] ?? ""), h = numeroCelula(l[cH] ?? ""), lam = numeroCelula(l[cL] ?? "");
+          if (!inicio || !fim || a0 === null || a1 === null || h === null || lam === null)
+              continue;
+          voltas.push({ inicio, fim, anguloIni: a0, anguloFim: a1, horas: h, laminaMm: lam });
+      }
+      voltas.sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0));
+      return { fazenda: texto(cabInfos[0]), pivo: texto(cabInfos[1]), periodo: texto(cabInfos[3]), voltas };
+  }
+  /** Graus percorridos no sentido de avanço (0 a 360). */
+  function grausPercorridos(v) {
+      return (((v.anguloFim - v.anguloIni) % 360) + 360) % 360;
+  }
+  /**
+   * Graus que o pivô de fato percorreu na volta, ou null se a linha é um ajuste sem irrigação.
+   * Para a frente quando a velocidade cabe no limite; senão de ré (360° − avanço), se couber.
+   */
+  function grausDaVolta(v, velocidadeMaxGrausH = VELOCIDADE_MAX_PADRAO_GRAUS_H) {
+      if (v.horas <= 0)
+          return null;
+      const frente = grausPercorridos(v);
+      if (frente / v.horas <= velocidadeMaxGrausH)
+          return frente;
+      const re = 360 - frente;
+      return re / v.horas <= velocidadeMaxGrausH ? re : null;
+  }
+  /** Dia do balanço em que a volta entra ("AAAA-MM-DD"). */
+  function diaDaVolta(fim) {
+      const d = new Date(`${fim.slice(0, 10)}T00:00:00Z`);
+      if (Number(fim.slice(11, 13)) >= HORA_VIRADA_DIA)
+          d.setUTCDate(d.getUTCDate() + 1);
+      return d.toISOString().slice(0, 10);
+  }
+  /** Soma as voltas por dia do balanço e converte em lâmina média na área (bruta e líquida). */
+  function irrigacoesPorDia(voltas, opcoes = {}) {
+      const ef = opcoes.eficienciaPct && opcoes.eficienciaPct > 0 ? Math.min(100, opcoes.eficienciaPct) / 100 : 1;
+      const total = opcoes.anguloPivoGraus && opcoes.anguloPivoGraus > 0 && opcoes.anguloPivoGraus < 360 ? opcoes.anguloPivoGraus : 360;
+      const vMax = opcoes.tempoVolta100H && opcoes.tempoVolta100H > 0 ? (360 / opcoes.tempoVolta100H) * FOLGA_VELOCIDADE : VELOCIDADE_MAX_PADRAO_GRAUS_H;
+      const dias = new Map();
+      for (const v of voltas) {
+          if (v.laminaMm <= 0)
+              continue;
+          const percorridos = grausDaVolta(v, vMax);
+          if (percorridos === null)
+              continue;
+          const graus = Math.min(percorridos, total);
+          if (graus <= 0)
+              continue;
+          const dia = diaDaVolta(v.fim);
+          const d = dias.get(dia) ?? { data: dia, brutaMm: 0, liquidaMm: 0, voltas: 0, horas: 0, grausPercorridos: 0 };
+          d.brutaMm += v.laminaMm * (graus / total);
+          d.voltas += 1;
+          d.horas += v.horas;
+          d.grausPercorridos += graus;
+          dias.set(dia, d);
+      }
+      const r1 = (x) => Math.round(x * 10) / 10;
+      return Array.from(dias.values())
+          .map((d) => ({ ...d, brutaMm: r1(d.brutaMm), liquidaMm: r1(d.brutaMm * ef), horas: r1(d.horas), grausPercorridos: Math.round(d.grausPercorridos) }))
+          .filter((d) => d.liquidaMm >= 0.1)
+          .sort((a, b) => (a.data < b.data ? -1 : 1));
+  }
+  /** "Pivô 120", "PIVO 120", "pivo-120", "P120" → "120": casa o nome da Irricontrol com o da aba PIVOS. */
+  function chavePivoIrricontrol(nome) {
+      const s = String(nome ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      return s.replace(/piv[oô]s?|^p(?=\s*\d)/g, "").replace(/[^a-z0-9]+/g, "");
+  }
+  /** Id do lançamento importado: um por pivô e dia; reimportar regrava a mesma linha. */
+  function idIrrigacaoIrricontrol(pivo, data) {
+      return `irc-${chavePivoIrricontrol(pivo) || "pivo"}-${data.replace(/-/g, "")}`.slice(0, 40);
+  }
   // ---- src/job/mensagem.ts ----
   /** Número no formato brasileiro (1.234,5) sem depender do Intl — o Apps Script nem sempre tem pt-BR. */
   function br_(x, casas) {
@@ -3146,5 +3362,5 @@ var Motor = (function () {
     };
   }
 
-  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, MEDICAO_DIFERENCA_AVISO_MM, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, MODELO_BOLETIM, VERANICO_MIN_DIAS, VERANICO_LIMIAR_MM, BOLETIM_VELHO_DIAS, validarBoletim, veranicoBoletim, juntarBoletim, montarLongoPrazoComBoletim, resumoBoletim, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, linhasBoletim, montarMensagem, montarMensagemHtml, montarAlerta };
+  return { numero, UnidadeDesconhecida, paraCelsius, paraMm, paraMs, paraWm2, paraSI, wm2ParaMJDia, HORA_FECHAMENTO, diaAnterior, somarDias, agregarDia, RAD_SOL_WM2, horasDeSol, fatiasCobertas, proximoDia, datasEntre, climaCompleto, eSat, diaDoAno, radiacaoExtraterrestre, fotoperiodoH, ventoA2m, et0PenmanMonteith, et0Hargreaves, LIMITE_DIVERGENCIA_HS, divergenciaHargreaves, SOJA, SOJA_PRECOCE, MILHO, SORGO, FEIJAO, FEIJAO_PD, TRIGO, ALGODAO, das, comCiclo, fimDoCicloDas, curvaKc, dae, fracaoCiclo, grausDiaDoDia, estadioPorDas, kcDoDia, CULTURAS, profundidadeRaiz, cad, fatorDeplecaoPorEt0, fatorDeplecao, deficitDaUmidade, capacidade, vazaoM3h, VOLTA_MAX_PADRAO_H, PONTA_PADRAO, horasNaPonta, laminaDoPercentimetro, recomendar, CHUVA_MINIMA_EFETIVA_MM, MIN_LEITURAS, RAD_SUSPEITA_MJ, DIAS_MEDICAO_VELHA, MEDICAO_DIFERENCA_AVISO_MM, PROB_CHUVA_CONTA, chuvaEfetiva, simularBalanco, projetar, DATA, validarCadastro, paraLocal, deLocal, minutosEntre, somarMinutos, MODELOS_PREVISAO, INMET_URL, urlOpenMeteo, urlOpenMeteoEnsemble, lerEnsemble, aplicarEnsemble, faixaChuva, descricaoTempo, iconeTempo, resumoPrevisao, lerOpenMeteo, lerInmet, juntarPrevisao, chuvaPrevista, avisoChuva, urlOpenMeteoHoras, lerOpenMeteoHoras, bulboUmido, deltaT, FAIXAS_APLICACAO, condicoesAplicacao, aplicacaoPorHora, janelasBoas, horaMenosRuim, tendenciaPrevisao, urlOpenMeteoSazonal, lerSazonal, montarLongoPrazo, luzDoDia, marcadorDeLuz, calcularPesos, consensoPonderado, aplicarPesos, CHANCE_SECO_PCT, CHANCE_CHUVA_PCT, CHUVA_CONTA_MM, vereditoPrevisao, INMET_ESTACOES_URL, lerEstacoesInmet, distanciaKm, estacoesProximas, urlInmetEstacao, lerInmetEstacao, juntarObservacoes, LIMIARES_SINAIS, setorDoVento, sinalDoDia, temOeste, temNorte, temPressaoCaindo, aprenderSinais, completarChuvaDepois, aplicarSinais, textoSinalHoje, textoAprendizado, TEMP_DIA_QUENTE, TEMP_DIA_FRIO, resumoCiclo, DIAS_NIVEL_VELHO, DIAS_AUTONOMIA_ATENCAO, retiradaM3, balancoReservatorio, MODELO_BOLETIM, VERANICO_MIN_DIAS, VERANICO_LIMIAR_MM, BOLETIM_VELHO_DIAS, validarBoletim, veranicoBoletim, juntarBoletim, montarLongoPrazoComBoletim, resumoBoletim, naCurva, bytesParaBigInt, bigIntParaBytes, chavePublica, chavePrivadaDe, assinar, base64url, deBase64url, utf8, origemDe, cabecalhoVapid, URL_BASE, ErroEcowitt, MINUTOS_DO_CICLO, cicloParaIdade, leituraDoTempoReal, extrasDoTempoReal, leiturasDoHistorico, ClienteEcowitt, encontrarLacunas, VELOCIDADE_MAX_PADRAO_GRAUS_H, HORA_VIRADA_DIA, abasDoXlsx, linhasDaPlanilha, dataHoraIrricontrol, lerResumoIrricontrol, grausPercorridos, grausDaVolta, diaDaVolta, irrigacoesPorDia, chavePivoIrricontrol, idIrrigacaoIrricontrol, semaforoDoItem, resumoDoDia, linhaCiclo, linhasReservatorio, textoPlano, ESTACAO_PARADA_H, avisoEstacaoParada, alertasSemRepetir, linhasBoletim, montarMensagem, montarMensagemHtml, montarAlerta };
 })();

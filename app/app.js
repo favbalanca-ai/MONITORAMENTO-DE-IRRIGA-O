@@ -3,7 +3,7 @@
    O que precisa aparecer em outros aparelhos sobe para a planilha; aqui fica só cache e fila. */
 'use strict';
 
-const APP_VERSION = '2026.10.16-50';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
+const APP_VERSION = '2026.10.16-51';   // mostrado no rodapé; ajuda a confirmar se a atualização chegou
 const SYNC_KEY = 'irrigacao_sync_url';     // endereço /exec do Apps Script (nunca no GitHub)
 const SESS_KEY = 'irrigacao_sessao';       // {token, usuario}
 const DADOS_KEY = 'irrigacao_dados';       // última leitura da planilha (abre rápido e sem internet)
@@ -1711,6 +1711,8 @@ V.lancar = function () {
         '<div><label for="l-tensao">Tensão (kPa)</label><input id="l-tensao" inputmode="decimal" placeholder="ex.: -45"></div><div><label for="l-fonte">Fonte</label><input id="l-fonte" placeholder="TDR, tensiômetro…"></div></div>') +
     '<button class="btn btn-primary btn-block" type="submit">Lançar</button>' +
     '<p class="muted" style="margin-top:8px">Sem internet? O lançamento fica guardado no celular e sobe sozinho quando o sinal voltar.</p></form>' +
+    (tipoLanc === 'irrigacao' && ehAdmin() ? '<div class="card"><div class="row"><h2>⬇ Irricontrol</h2><button class="btn btn-outline btn-sm" type="button" data-act="irricontrol">Importar agora</button></div>' +
+      '<p class="muted" style="margin:6px 0 0">Salve o Excel "Resumo de Operações" de cada pivô na pasta <b>IRRICONTROL</b> do Drive. A planilha importa de hora em hora; aqui você força a importação. Cada volta vira irrigação no dia em que terminou, com a lâmina média da área (pedaço do círculo × eficiência).</p></div>' : '') +
     '<div class="card"><h2>Últimos lançamentos</h2><ul class="lista" style="margin-top:6px">' +
     (lista.length ? lista.map((l) => '<li><div class="t"><b>' + esc(dataBr(l.data)) + '</b> · ' + esc(l.pivo) +
       (l.pend ? ' <span class="badge ' + (l.erro ? 'erro' : 'pend') + '">' + (l.erro ? 'recusado' : 'na fila') + '</span>' : '') +
@@ -2927,6 +2929,17 @@ document.addEventListener('click', async (ev) => {
     a.disabled = false; a.innerHTML = antes;
   }
   else if (act === 'hist-cols') { colsHist = !colsHist; if (HIST) { $('#tab-hist').innerHTML = tabelaHist(HIST); $('#resumo-hist').innerHTML = resumoHist(HIST) + barrasHist(HIST) + calendarioHist(HIST); } }
+  else if (act === 'irricontrol') {
+    a.disabled = true; a.textContent = 'Importando…';
+    try {
+      const r = await chamar('POST', null, { __irricontrol: {} }); if (!r || !r.ok) throw new Error((r && r.erro) || 'erro');
+      const im = r.importacao || {}; const ok = im.importados || []; const erros = im.erros || [];
+      if (!im.arquivos) toast('A pasta IRRICONTROL do Drive não tem nenhum arquivo .xlsx.', true);
+      else toast(ok.map((x) => x.pivo + ': ' + x.dias + ' dia(s), ' + br(x.mmLiquidos, 1) + ' mm' + (x.comManual && x.comManual.length ? ' (⚠ ' + x.comManual.length + ' dia(s) já tinham lançamento manual)' : '')).concat(erros.map((x) => '❌ ' + x.arquivo + ': ' + x.erro)).join(' · ') || 'Nada novo para importar.', erros.length > 0);
+      DADOS.hash = ''; await puxar(true);
+    } catch (e) { toast(e.message, true); }
+    a.disabled = false; a.textContent = 'Importar agora';
+  }
   else if (act === 'recalcular') {
     a.disabled = true; a.textContent = 'Recalculando…';
     try { const r = await chamar('POST', null, { __recalcular: {} }); if (!r || !r.ok) throw new Error((r && r.erro) || 'erro'); if (r.aviso) toast(r.aviso, true); else toast('Recalculado.'); await puxar(true); }

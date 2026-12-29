@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
 import { extname, join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { xlsxIrricontrol } from "../irricontrol_exemplo.ts";
 import { deLocal } from "../../src/coletor/tempo.ts";
 import { criarAmbiente, setFazenda, type Ambiente } from "../apps_script/fake.ts";
 import { leiturasMeteoCorrigido } from "../pivo2_exemplo.ts";
@@ -258,6 +259,34 @@ test("sem internet: o lançamento fica na fila e sobe quando o sinal volta, sem 
   amb.post({ s, __lancamento: { id, tipo: "umidade", pivo: "Pivô 2", data: "2026-02-08", umidadeRaiz: 28 } });
   assert.equal(amb.aba("UMIDADE").getLastRow(), 2);
   await ctx.close();
+});
+
+test("Irricontrol: o administrador importa os Excel da pasta IRRICONTROL pelo Lançar; o operador não vê o botão", async () => {
+  const amb = planilha();
+  const pasta = amb.pastaApp.pastas.find((p) => p.nome === "IRRICONTROL")!;
+  const arq = pasta.createFile("Resumo Pivô 2.xlsx", "");
+  arq.bytes = xlsxIrricontrol("Fazenda Exemplo", "Pivô 2", [
+    { inicio: "06/02/2026, 21:30:00", fim: "07/02/2026, 05:30:00", a0: 10, a1: 190, horas: 8, lamina: 6 },
+    { inicio: "07/02/2026, 21:30:00", fim: "08/02/2026, 05:30:00", a0: 190, a1: 10, horas: 8, lamina: 6 },
+  ]);
+  const { ctx, page } = await abrir(amb);
+  await configurarEEntrar(page, "jose", "4321");
+  await page.locator("#nav").getByRole("link", { name: /Lançar/ }).click();
+  await page.locator("#f-lanc").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Importar agora" }).count(), 0);
+  await ctx.close();
+
+  const adm = await abrir(amb);
+  await configurarEEntrar(adm.page, "fabiana", "1234");
+  await adm.page.locator("#nav").getByRole("link", { name: /Lançar/ }).click();
+  await adm.page.getByRole("button", { name: "Importar agora" }).click();
+  await adm.page.locator("#toast").filter({ hasText: /Pivô 2: 2 dia\(s\), 5,2 mm/ }).waitFor();   // 180° de 360 × 6 mm = 3 brutos × 85% = 2,55 → 2,6 por dia
+  await adm.page.getByText(/· Irricontrol/).first().waitFor();
+  const irr = amb.aba("IRRIGACOES").objetos();
+  assert.deepEqual(irr.map((l) => [l["Data"], l["Lâmina líquida aplicada (mm)"], l["Por"]]), [["2026-02-07", 2.6, "Irricontrol"], ["2026-02-08", 2.6, "Irricontrol"]]);
+  assert.ok(adm.chamadas.includes("POST __irricontrol"));
+  await adm.page.screenshot({ path: PRINTS + "lancar-irricontrol.png", fullPage: true });
+  await adm.ctx.close();
 });
 
 test("medição que zera um déficit grande: o cartão mostra a diferença e o botão abre Lançar já preenchido com data passada", async () => {

@@ -161,6 +161,7 @@ Versão: Nova versão → Implantar**. O endereço /exec continua o mesmo.
 |---|---|
 | a cada 10 min | lê a estação (aba LEITURAS) |
 | de hora em hora | busca no histórico da Ecowitt o que faltou nas últimas 48 h |
+| de hora em hora | importa os Excel novos da pasta **IRRICONTROL** do Drive (irrigações dos pivôs, ver abaixo) |
 | ~18:05–18:35 | tapa buracos do dia, calcula todos os pivôs ativos, atualiza PAINEL/BALANCO/CLIMA, salva o relatório em `RELATORIOS/AAAA-MM-DD.txt` e manda o e-mail |
 | 4h | cópia da planilha em `BACKUP` (guarda as 30 mais novas) |
 
@@ -171,6 +172,22 @@ Se o relatório falhar, chega um e-mail "⚠️ Manejo: relatório não saiu" co
 - **IRRIGACOES**: data, pivô, lâmina líquida aplicada (mm).
 - **UMIDADE**: data, pivô, umidade na raiz (%), camada profunda (%), tensão (kPa), fonte. A medição substitui o déficit calculado daquele dia. A diferença entre a conta e a medição (+ = solo mais úmido) vai na coluna Alertas do BALANCO quando passa de 5 mm e segue para o app em `resumo.pivos[].ultimaMedicao.diferencaMm`, que sugere lançar a irrigação que faltou.
 - Lançou algo atrasado? **Enviar relatório agora** recalcula tudo e reenvia.
+- **Irrigações pela Irricontrol** (pivôs com controlador Irricontrol): na plataforma, abra o pivô → Resumo de Operações →
+  **EXCEL** e salve o arquivo na pasta **IRRICONTROL** do Drive (qualquer lugar do Drive; se não existir, a instalação cria
+  uma ao lado da planilha). De hora em hora o script lê os arquivos novos ou alterados (aba "Consumo Irrigado") e grava
+  uma linha por pivô e dia em IRRIGACOES, com `Por = Irricontrol` e id `irc-<pivô>-<AAAAMMDD>` — reimportar o mesmo
+  arquivo regrava a mesma linha, nunca duplica. Conta:
+  - a lâmina da Irricontrol vale só no pedaço do círculo percorrido; a lâmina do dia é `lâmina × graus percorridos ÷ 360`
+    (ou ÷ ângulo do pivô, se setorial), somando as voltas; líquida = bruta × eficiência do cadastro;
+  - a volta entra no dia em que termina; terminou depois das 18h, entra no dia seguinte (janela do balanço);
+  - o relatório não diz o sentido do giro: se "para a frente" daria uma velocidade impossível (acima de 360° ÷ tempo da
+    volta a 100% com 25% de folga, ou 60°/h sem cadastro), o pivô andou de ré e vale o ângulo de ré; se nem de ré cabe,
+    a linha é um ajuste e é descartada.
+  - O nome do pivô vem da aba "Infos" do arquivo e casa com a aba PIVOS ignorando acento, maiúsculas e a palavra
+    "pivô" ("Pivô 120" = "PIVO 120" = "P120"). Pivô desconhecido ou arquivo que não é o Resumo vai para o LOG como erro.
+  - Dias que já tinham lançamento manual do mesmo pivô são avisados no LOG (e no app), mas nada é apagado: decida
+    você qual fica. Menu **💧 Manejo → ⬇ Importar irrigações da Irricontrol** e o botão no app importam tudo de novo
+    na hora (`doPost {__irricontrol}`, só administrador).
 
 ## Atualizar o cálculo
 

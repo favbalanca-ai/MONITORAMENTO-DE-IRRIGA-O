@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { paraLocal } from "../../src/coletor/tempo.ts";
+import { deszipar } from "./zip.ts";
 
 type Celula = unknown;
 
@@ -97,22 +98,35 @@ export class FakeBlob {
   getBytes() { return assinados(this.dados); }
   getDataAsString() { return this.dados.toString("utf8"); }
   getContentType() { return this.mime; }
+  setContentType(m: string) { this.mime = m; return this; }
   getName() { return this.nome; }
   setName(n: string) { this.nome = n; return this; }
   getAs(mime: string) { return new FakeBlob(Buffer.concat([Buffer.from("%PDF-FAKE\n"), this.dados]), mime, this.nome.replace(/\.html?$/, "") + ".pdf"); }
 }
 
-class FakeFile {
+let PROXIMO_ID_ARQUIVO = 1;
+export class FakeFile {
   nome: string;
-  conteudo: string;
+  bytes: Buffer;
+  mime: string;
   lixeira = false;
+  readonly id: string;
+  atualizadoEm = new Date("2026-10-01T12:00:00Z");
   readonly pai: FakeFolder;
-  constructor(nome: string, conteudo: string, pai: FakeFolder) { this.nome = nome; this.conteudo = conteudo; this.pai = pai; }
+  constructor(nome: string, conteudo: string | Buffer, pai: FakeFolder, mime = "text/plain") {
+    this.nome = nome; this.bytes = typeof conteudo === "string" ? Buffer.from(conteudo, "utf8") : conteudo; this.pai = pai; this.mime = mime;
+    this.id = "ARQ_" + PROXIMO_ID_ARQUIVO++;
+  }
+  get conteudo() { return this.bytes.toString("utf8"); }
   getName() { return this.nome; }
+  getId() { return this.id; }
+  getMimeType() { return this.mime; }
+  getLastUpdated() { return new Date(this.atualizadoEm); }
+  getBlob() { return new FakeBlob(this.bytes, this.mime, this.nome); }
   getUrl() { return "https://drive.google.com/file/d/FAKE_" + encodeURIComponent(this.nome); }
   setTrashed(v: boolean) { this.lixeira = v; }
   getParents() { return iterador([this.pai]); }
-  makeCopy(nome: string, pasta: FakeFolder) { const f = new FakeFile(nome, this.conteudo, pasta); pasta.arquivos.push(f); return f; }
+  makeCopy(nome: string, pasta: FakeFolder) { const f = new FakeFile(nome, this.bytes, pasta, this.mime); pasta.arquivos.push(f); return f; }
 }
 
 class FakeFolder {
@@ -128,9 +142,11 @@ class FakeFolder {
     // como o Apps Script: createFile(blob) tem UM argumento; (blob, undefined) dá "Os parâmetros (Blob,null) não correspondem…"
     if (n instanceof FakeBlob && args.length !== 1) throw new Error("Os parâmetros (Blob,null) não correspondem à assinatura de método para DriveApp.Folder.createFile.");
     if (typeof n === "string" && (args.length !== 2 || typeof c !== "string")) throw new Error("Os parâmetros (String," + (c === undefined ? "null" : typeof c) + ") não correspondem à assinatura de método para DriveApp.Folder.createFile.");
-    const f = n instanceof FakeBlob ? new FakeFile(n.getName(), n.getDataAsString(), this) : new FakeFile(n, c ?? "", this);
+    const f = n instanceof FakeBlob ? new FakeFile(n.getName(), n.dados, this, n.mime) : new FakeFile(n, c ?? "", this);
     this.arquivos.push(f); return f;
   }
+  /** Todas as subpastas com esse nome, em qualquer nível (como DriveApp.getFoldersByName). */
+  buscarPastas(n: string): FakeFolder[] { return this.pastas.flatMap((p) => (p.nome === n ? [p] : []).concat(p.buscarPastas(n))); }
   getFilesByName(n: string) { return iterador(this.arquivos.filter((f) => f.nome === n && !f.lixeira)); }
   getFiles() { return iterador(this.arquivos.filter((f) => !f.lixeira)); }
 }
@@ -258,6 +274,10 @@ export function criarAmbiente(): Ambiente {
       base64DecodeWebSafe: (t: string) => assinados(Buffer.from(t.replace(/=+$/, ""), "base64url")),
       newBlob: (b: number[] | string, mime = "application/octet-stream", nome = "blob") =>
         new FakeBlob(typeof b === "string" ? b : Buffer.from(Uint8Array.from(b, (x) => x & 255)), mime, nome),
+      unzip: (b: FakeBlob) => {
+        if (b.getContentType() !== "application/zip") throw new Error("Utilities.unzip: o blob precisa ser application/zip (use setContentType).");
+        return deszipar(b.dados).map((e) => new FakeBlob(e.dados, "application/octet-stream", e.nome));
+      },
     },
     ContentService: {
       MimeType: { JSON: "application/json" },
@@ -277,6 +297,7 @@ export function criarAmbiente(): Ambiente {
     DriveApp: {
       getFileById: () => arquivoPlanilha,
       getRootFolder: () => raiz,
+      getFoldersByName: (n: string) => iterador(raiz.buscarPastas(n)),
     },
   };
   const ctx = vm.createContext(globais);

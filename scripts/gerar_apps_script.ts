@@ -32,6 +32,7 @@ export const ARQUIVOS = [
   "src/push/vapid.ts",
   "src/coletor/ecowitt.ts",
   "src/coletor/lacunas.ts",
+  "src/coletor/irricontrol.ts",
   "src/job/mensagem.ts",
 ];
 

@@ -94,7 +94,9 @@ feitos sem internet.
 - **Lançar** — irrigação pelo **percentímetro usado** (a lâmina sai do equipamento cadastrado) ou pela lâmina em mm,
   umidade do solo (raiz, camada profunda, tensão) ou **nível do piscinão** (% do volume útil, medido no fim do dia). Sem sinal, o
   lançamento fica **na fila** e sobe sozinho quando a internet volta (reenviar nunca duplica). Lista dos
-  últimos lançamentos com quem lançou e botão **Apagar**.
+  últimos lançamentos com quem lançou e botão **Apagar**. Para o administrador, o cartão **⬇ Irricontrol** força a
+  importação dos Excel "Resumo de Operações" salvos na pasta IRRICONTROL do Drive (a planilha já faz isso de hora em
+  hora; detalhes em `sync/README.md`). As irrigações importadas aparecem na lista com "Irricontrol" em *quem lançou*.
 - **Histórico** — resumo do período (consumo ETc, chuva útil, irrigação em mm e m³, déficit e tendência, dias
   pedindo irrigação, dias em estresse, cobertura do consumo) e o gráfico no modelo do iCrop (15 a 120 dias): uma
   faixa **Valores acumulados** em cima (ETc, ET₀, chuva, irrigação, dias em estresse) e um painel escuro com a

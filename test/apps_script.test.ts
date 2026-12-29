@@ -5,6 +5,7 @@ import { gerarMotorGs, DESTINO } from "../scripts/gerar_apps_script.ts";
 import { deLocal } from "../src/coletor/tempo.ts";
 import { criarAmbiente, setFazenda, type Ambiente } from "./apps_script/fake.ts";
 import { leiturasMeteoCorrigido } from "./pivo2_exemplo.ts";
+import { VOLTAS_EXEMPLO, xlsxIrricontrol } from "./irricontrol_exemplo.ts";
 
 const fixture = async (nome: string) => JSON.parse(await readFile(new URL(`./fixtures/${nome}`, import.meta.url), "utf8"));
 const EMAIL = "teste@exemplo.com";
@@ -37,15 +38,15 @@ test("instalar cria abas, exemplo do Pivô 2, pastas no Drive e gatilhos — e p
   const amb = instalado();
   for (const a of ["PAINEL", "PIVOS", "ESTACAO", "IRRIGACOES", "UMIDADE", "BALANCO", "CLIMA", "LEITURAS", "LOG"]) assert.ok(amb.abas.has(a), a);
   assert.equal(amb.aba("PIVOS").objetos()[0]!["Pivô"], "Pivô 2");
-  assert.deepEqual(amb.pastaApp.pastas.map((p) => p.nome).sort(), ["BACKUP", "RELATORIOS"]);
-  assert.deepEqual(amb.gatilhos.map((g) => g.funcao).sort(), ["atualizarPrevisao", "backupDiario", "coletar", "recuperarRecentes", "relatorioDiario"]);
+  assert.deepEqual(amb.pastaApp.pastas.map((p) => p.nome).sort(), ["BACKUP", "IRRICONTROL", "RELATORIOS"]);
+  assert.deepEqual(amb.gatilhos.map((g) => g.funcao).sort(), ["atualizarPrevisao", "backupDiario", "coletar", "importarIrricontrol", "recuperarRecentes", "relatorioDiario"]);
   const rel = amb.gatilhos.find((g) => g.funcao === "relatorioDiario")!;
   assert.deepEqual(rel.chamadas.find(([n]) => n === "atHour")![1], [18]);
 
   amb.chamar("instalar");
-  assert.equal(amb.gatilhos.length, 5);
+  assert.equal(amb.gatilhos.length, 6);
   assert.equal(amb.aba("PIVOS").objetos().length, 1);
-  assert.equal(amb.pastaApp.pastas.length, 2);
+  assert.equal(amb.pastaApp.pastas.length, 3);
 });
 
 test("relatório na planilha reproduz a seção 7 e manda e-mail uma vez só", () => {
@@ -104,6 +105,65 @@ test("irrigação e medição lançadas nas abas (com data de célula) entram no
   amb.aba("UMIDADE").appendRow(["08/02/2026", "Pivô 2", 29, "", "", "TDR"]);
   amb.chamar("calcular_", "2026-02-08");
   assert.equal(Number(pivo2(amb).at(-1)!["Déficit (mm)"]), 15);
+});
+
+test("Irricontrol: Excel na pasta IRRICONTROL vira irrigação por dia, sem duplicar, e avisa lançamento manual no mesmo dia", () => {
+  const amb = comLeiturasPivo2();
+  amb.agoraMs = deLocal("2026-12-06T10:00:00", "America/Sao_Paulo");
+  const pasta = amb.pastaApp.pastas.find((p) => p.nome === "IRRICONTROL")!;
+  // na planilha o pivô se chama "Pivô 2"; na Irricontrol veio "PIVO 2" (e a fazenda com "Fazenda" na frente)
+  const arq = pasta.createFile("Resumo Pivô 2.xlsx", "");
+  arq.bytes = xlsxIrricontrol("Fazenda Água Viva", "PIVO 2");
+  arq.mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  // um arquivo que não é da Irricontrol e um de um pivô que não existe
+  pasta.createFile("anotacoes.txt", "oi");
+  const outro = pasta.createFile("Resumo Pivô 999.xlsx", "");
+  outro.bytes = xlsxIrricontrol("Fazenda Água Viva", "Pivô 999");
+  // lançamento manual no mesmo dia de uma volta (sem login, como na configuração EXIGIR LOGIN = NÃO)
+  amb.aba("CONFIG APP").set(2, 2, "NÃO");
+  assert.equal(amb.post({ __lancamento: { id: "manual1", tipo: "irrigacao", pivo: "Pivô 2", data: "2026-12-03", mm: 4, por: "Maria" } }).ok, true);
+
+  const r = amb.chamar<any>("importarIrricontrol");
+  assert.equal(r.arquivos, 2);
+  assert.equal(r.importados.length, 1);
+  assert.equal(r.erros.length, 1);
+  assert.match(r.erros[0].erro, /Pivô 999.*não está na aba PIVOS/);
+  const imp = r.importados[0];
+  assert.equal(imp.pivo, "Pivô 2");
+  assert.equal(imp.voltas, VOLTAS_EXEMPLO.length);
+  assert.deepEqual([...imp.comManual], ["2026-12-03"]);
+  // eficiência do Pivô 2 no exemplo = 85%: 02/12 → 3,1 brutos × 0,85 = 2,6 líquidos
+  const irr = amb.aba("IRRIGACOES").objetos().filter((l) => l["Por"] === "Irricontrol");
+  assert.deepEqual(irr.map((l) => [l["Data"], l["Lâmina líquida aplicada (mm)"], l["ID"]]),
+    [["2026-12-02", 2.6, "irc-2-20261202"], ["2026-12-03", 2.7, "irc-2-20261203"], ["2026-12-04", 4, "irc-2-20261204"], ["2026-12-05", 1, "irc-2-20261205"]]);
+  assert.match(String(irr[0]!["Obs."]), /^Irricontrol: 1 volta\(s\), 8\.4 h, 199° do círculo, 3\.1 mm brutos$/);
+  assert.equal(imp.novas, 4);
+  const log = amb.aba("LOG").objetos().filter((l) => l["Ação"] === "irricontrol");
+  assert.equal(log.length, 2);
+  assert.match(String(log.find((l) => l["Status"] === "ok")!["Detalhe"]), /4 dia\(s\), 10\.3 mm líquidos.*já tinham lançamento manual: 2026-12-03/);
+  // a irrigação entrou no balanço (recalculado)
+  const bal = pivo2(amb).find((l) => l["Data"] === "2026-12-02");
+  assert.ok(bal, "balanço de 02/12");
+  assert.equal(Number(bal!["Irrigação"]), 2.6);
+
+  // de novo, sem mudar o arquivo: pula; com o arquivo alterado: regrava a mesma linha, não duplica
+  const r2 = amb.chamar<any>("importarIrricontrol");
+  assert.equal(r2.pulados, 2);
+  assert.equal(r2.importados.length, 0);
+  arq.bytes = xlsxIrricontrol("Fazenda Água Viva", "PIVO 2", VOLTAS_EXEMPLO.concat([{ inicio: "05/12/2026, 21:30:00", fim: "06/12/2026, 05:30:00", a0: 0, a1: 180, horas: 8, lamina: 6 }]));
+  arq.atualizadoEm = new Date("2026-12-06T12:00:00Z");
+  const r3 = amb.chamar<any>("importarIrricontrol");
+  assert.equal(r3.importados[0].novas, 1);
+  assert.equal(r3.importados[0].regravadas, 0);
+  assert.equal(amb.aba("IRRIGACOES").objetos().filter((l) => l["Por"] === "Irricontrol").length, 5);
+  // o manual continua lá: o importador não apaga nada
+  assert.equal(amb.aba("IRRIGACOES").objetos().filter((l) => l["ID"] === "manual1").length, 1);
+
+  // pelo app: só administrador, e sempre força
+  const sem = amb.post({ __irricontrol: {} });
+  assert.equal(sem.ok, true);
+  assert.equal(sem.importacao.importados.length, 1);
+  assert.ok(sem.resumo);
 });
 
 test("cadastro com erro não calcula e explica o problema", () => {
